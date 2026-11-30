@@ -53,7 +53,7 @@ export default function App() {
     if (!supabase) return;
     setBusy(true); setMessage("");
     const result = register
-      ? await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName.trim() } } })
+      ? await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName.trim() }, emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).toString() } })
       : await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (result.error) setMessage(result.error.message);
