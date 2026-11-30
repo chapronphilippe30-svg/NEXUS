@@ -321,11 +321,16 @@ language sql stable security definer
 set search_path = ''
 as $$
   select exists (
-    select 1 from public.workspace_members m
-    join public.workspaces w on w.id = m.workspace_id
-    where m.workspace_id = p_workspace_id
-      and m.user_id = (select auth.uid())
+    select 1 from public.workspaces w
+    where w.id = p_workspace_id
       and w.deleted_at is null
+      and (
+        w.owner_id = (select auth.uid())
+        or exists (
+          select 1 from public.workspace_members m
+          where m.workspace_id = w.id and m.user_id = (select auth.uid())
+        )
+      )
   );
 $$;
 
@@ -360,7 +365,6 @@ set search_path = ''
 as $$
 declare
   v_workspace_id uuid;
-  v_parent_dashboard_id uuid;
   v_user_id uuid := (select auth.uid());
   v_explicit_effect public.nexus_permission_effect;
 begin
@@ -376,11 +380,6 @@ begin
     select im.workspace_id into v_workspace_id
     from public.installed_modules im
     where im.id = p_resource_id;
-    select dw.dashboard_id into v_parent_dashboard_id
-    from public.dashboard_widgets dw
-    where dw.installed_module_id = p_resource_id
-    order by dw.created_at
-    limit 1;
   else
     return false;
   end if;
@@ -415,14 +414,8 @@ begin
     return true;
   end if;
 
-  -- Un module placé sur un dashboard hérite d'abord de ce dashboard.
-  if p_resource_type = 'module' and v_parent_dashboard_id is not null then
-    if not public.can_access_resource('dashboard', v_parent_dashboard_id, p_permission) then
-      return false;
-    end if;
-    return true;
-  end if;
-
+  -- Les modules installés héritent de l'espace ; chaque dashboard
+  -- conserve ses propres permissions et est vérifié séparément par le widget.
   return public.has_workspace_permission(v_workspace_id, p_permission);
 end;
 $$;
@@ -447,6 +440,43 @@ $$;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+-- Chaque nouvel espace reçoit des rôles de base ; le propriétaire conserve
+-- toujours l'administration par les fonctions de permission.
+create or replace function public.create_workspace_default_roles()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $
+declare
+  v_member_role uuid;
+  v_admin_role uuid;
+begin
+  insert into public.roles(workspace_id, name, description, is_system)
+  values (new.id, 'Membre', 'Accès courant aux ressources de l’espace.', true)
+  returning id into v_member_role;
+
+  insert into public.role_permissions(role_id, permission)
+  values
+    (v_member_role, 'view'),
+    (v_member_role, 'create'),
+    (v_member_role, 'edit');
+
+  insert into public.roles(workspace_id, name, description, is_system)
+  values (new.id, 'Administrateur', 'Gestion complète de l’espace.', true)
+  returning id into v_admin_role;
+
+  insert into public.role_permissions(role_id, permission)
+  select v_admin_role, p.permission
+  from unnest(enum_range(null::public.nexus_permission)) as p(permission);
+
+  return new;
+end;
+$;
+
+create trigger on_workspace_created_default_roles
+  after insert on public.workspaces
+  for each row execute procedure public.create_workspace_default_roles();
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -526,7 +556,7 @@ using (public.has_workspace_permission(workspace_id, 'manage_permissions'))
 with check (public.has_workspace_permission(workspace_id, 'manage_permissions'));
 
 create policy roles_select_member on public.roles for select to authenticated
-using (public.is_workspace_member(workspace_id));
+using (public.is_workspace_member(workspace_id) or public.is_workspace_owner(workspace_id));
 create policy roles_manage on public.roles for all to authenticated
 using (public.has_workspace_permission(workspace_id, 'manage_permissions'))
 with check (public.has_workspace_permission(workspace_id, 'manage_permissions'));
@@ -551,14 +581,14 @@ create policy modules_catalogue_read on public.modules for select to authenticat
 create policy module_versions_catalogue_read on public.module_versions for select to authenticated using (true);
 
 create policy installed_modules_select on public.installed_modules for select to authenticated
-using (public.is_workspace_member(workspace_id) and public.has_workspace_permission(workspace_id, 'view'));
+using (public.can_access_resource('module', id, 'view'));
 create policy installed_modules_insert on public.installed_modules for insert to authenticated
 with check (public.has_workspace_permission(workspace_id, 'create') and installed_by = (select auth.uid()));
 create policy installed_modules_update on public.installed_modules for update to authenticated
-using (public.is_workspace_member(workspace_id) and public.has_workspace_permission(workspace_id, 'edit'))
-with check (public.is_workspace_member(workspace_id) and public.has_workspace_permission(workspace_id, 'edit'));
+using (public.can_access_resource('module', id, 'edit'))
+with check (public.can_access_resource('module', id, 'edit'));
 create policy installed_modules_delete on public.installed_modules for delete to authenticated
-using (public.is_workspace_member(workspace_id) and public.has_workspace_permission(workspace_id, 'delete'));
+using (public.can_access_resource('module', id, 'delete'));
 
 create policy dashboard_widgets_select on public.dashboard_widgets for select to authenticated
 using (public.can_access_resource('dashboard', dashboard_id, 'view')
@@ -572,7 +602,8 @@ using (public.can_access_resource('dashboard', dashboard_id, 'edit')
 with check (public.can_access_resource('dashboard', dashboard_id, 'edit')
   and public.can_access_resource('module', installed_module_id, 'edit'));
 create policy dashboard_widgets_delete on public.dashboard_widgets for delete to authenticated
-using (public.can_access_resource('dashboard', dashboard_id, 'edit'));
+using (public.can_access_resource('dashboard', dashboard_id, 'edit')
+  and public.can_access_resource('module', installed_module_id, 'edit'));
 
 create policy module_records_select on public.module_records for select to authenticated
 using (public.can_access_resource('module', installed_module_id, 'view') and deleted_at is null);
