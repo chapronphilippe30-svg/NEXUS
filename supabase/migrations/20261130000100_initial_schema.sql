@@ -447,7 +447,7 @@ create or replace function public.create_workspace_default_roles()
 returns trigger
 language plpgsql security definer
 set search_path = ''
-as $
+as $$
 declare
   v_member_role uuid;
   v_admin_role uuid;
@@ -472,7 +472,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 create trigger on_workspace_created_default_roles
   after insert on public.workspaces
