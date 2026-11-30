@@ -7,14 +7,24 @@ on:
     branches: [main]
 
 jobs:
-  sql-check:
+  database-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Vérifier les fichiers de migration
+      - name: Installer Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Démarrer Supabase local
+        run: supabase start
+      - name: Appliquer les migrations
+        run: supabase db reset
+      - name: Exécuter les tests pgTAP
+        run: supabase test db
+      - name: Vérifier les espaces et fichiers requis
         run: |
+          test -f README.md
+          test -f docs/architecture.md
+          test -f docs/security.md
           test -f supabase/config.toml
-          test -n "$(find supabase/migrations -maxdepth 1 -name '*.sql' -print -quit)"
-          test -f supabase/tests/rls_isolation.test.sql
-      - name: Vérifier les fins de ligne et espaces
-        run: git diff --check
+          git diff --check
