@@ -33,10 +33,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !user) { setWorkspaces([]); setActive(null); return; }
+    const client = supabase;
+    if (!client || !user) { setWorkspaces([]); setActive(null); return; }
     let alive = true;
     const load = async () => {
-      const { data, error } = await supabase.from("workspaces").select("id,name,description,created_at").is("deleted_at", null).order("created_at");
+      const { data, error } = await client.from("workspaces").select("id,name,description,created_at").is("deleted_at", null).order("created_at");
       if (!alive) return;
       if (error) { setMessage(error.message); return; }
       const items = (data ?? []) as Workspace[];
