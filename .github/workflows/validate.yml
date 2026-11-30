@@ -1,0 +1,20 @@
+name: Validation des fondations
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  sql-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier les fichiers de migration
+        run: |
+          test -f supabase/config.toml
+          test -n "$(find supabase/migrations -maxdepth 1 -name '*.sql' -print -quit)"
+          test -f supabase/tests/rls_isolation.test.sql
+      - name: Vérifier les fins de ligne et espaces
+        run: git diff --check
