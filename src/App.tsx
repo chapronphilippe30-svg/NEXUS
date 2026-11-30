@@ -64,8 +64,15 @@ export default function App() {
     event.preventDefault();
     if (!supabase || !user || !workspaceName.trim()) return;
     setBusy(true); setMessage("");
+    // Vérifie la session auprès de Supabase Auth avant toute écriture.
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user) {
+      setBusy(false);
+      setMessage("Ta session n'est plus valide. Déconnecte-toi puis reconnecte-toi avant de créer un espace.");
+      return;
+    }
     const { data, error } = await supabase.from("workspaces").insert({
-      name: workspaceName.trim(), description: description.trim(), owner_id: user.id,
+      name: workspaceName.trim(), description: description.trim(),
     }).select("id,name,description,created_at").single();
     setBusy(false);
     if (error) { setMessage(error.message); return; }
