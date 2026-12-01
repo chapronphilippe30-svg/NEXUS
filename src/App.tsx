@@ -511,7 +511,9 @@ export default function App() {
                     ? <TasksWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
                     : installed?.slug === "calendar"
                       ? <CalendarWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
-                      : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
+                      : installed?.slug === "weather"
+                        ? <WeatherWidget installedModuleId={widget.installed_module_id}/>
+                        : <div className="widget-placeholder"><Layers3 size={20}/><span>Interface métier à venir</span></div>}
               </article>;
             })}</div>}
             <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
@@ -767,4 +769,113 @@ function Brand() {
 
 function SetupScreen() {
   return <main className="setup-screen"><div className="setup-card"><Brand /><div className="eyebrow"><Sparkles size={14} /> DERNIÈRE ÉTAPE DE CONFIGURATION</div><h1>Connectons NEXUS<br /><span>à ton projet Supabase.</span></h1><p>Le frontend est prêt. Il manque simplement les deux paramètres publics de ton projet pour activer la connexion et les espaces de travail.</p><ol><li><b>1</b> Ouvre ton projet Supabase.</li><li><b>2</b> Va dans <strong>Project Settings → API</strong>.</li><li><b>3</b> Copie l’URL du projet et la clé <strong>anon / publishable</strong>.</li><li><b>4</b> Crée un fichier <code>.env</code> à la racine en suivant <code>.env.example</code>.</li></ol><div className="warning-note"><LockKeyhole size={16} /><span>Ne partage jamais la clé <strong>service_role</strong> ou une clé secrète. NEXUS n’en a pas besoin dans le navigateur.</span></div><a className="primary-button full link-button" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Ouvrir Supabase <ArrowRight size={17} /></a><div className="setup-foot"><Check size={14} /> Interface, authentification et espaces de travail préparés</div></div></main>;
+}
+
+
+type WeatherPlace = { name: string; country?: string; latitude: number; longitude: number; timezone?: string };
+type WeatherNow = { temperature_2m: number; apparent_temperature: number; relative_humidity_2m: number; is_day: number; precipitation: number; weather_code: number; wind_speed_10m: number };
+
+function weatherDescription(code: number) {
+  if (code === 0) return "Ciel dégagé";
+  if ([1, 2].includes(code)) return "Peu nuageux";
+  if (code === 3) return "Couvert";
+  if ([45, 48].includes(code)) return "Brouillard";
+  if ([51, 53, 55, 56, 57].includes(code)) return "Bruine";
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "Pluie";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "Neige";
+  if ([95, 96, 99].includes(code)) return "Orage";
+  return "Conditions variables";
+}
+
+function WeatherWidget({ installedModuleId }: { installedModuleId: string }) {
+  const [query, setQuery] = useState("");
+  const [place, setPlace] = useState<WeatherPlace | null>(null);
+  const [weather, setWeather] = useState<WeatherNow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function loadWeather(nextPlace: WeatherPlace) {
+    setBusy(true); setError(""); setPlace(nextPlace);
+    try {
+      const params = new URLSearchParams({
+        latitude: String(nextPlace.latitude), longitude: String(nextPlace.longitude),
+        current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m",
+        timezone: "auto",
+      });
+      const response = await fetch("https://api.open-meteo.com/v1/forecast?" + params.toString());
+      if (!response.ok) throw new Error("Le service météo ne répond pas pour le moment.");
+      const result = await response.json() as { current?: WeatherNow };
+      if (!result.current) throw new Error("Aucune donnée météo reçue.");
+      setWeather(result.current);
+      localStorage.setItem("nexus-weather-" + installedModuleId, JSON.stringify(nextPlace));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Impossible de charger la météo.");
+    } finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("nexus-weather-" + installedModuleId);
+      if (saved) {
+        const parsed = JSON.parse(saved) as WeatherPlace;
+        if (typeof parsed.latitude === "number" && typeof parsed.longitude === "number") void loadWeather(parsed);
+      }
+    } catch { setError("La ville mémorisée est illisible. Recherche une ville à nouveau."); }
+  }, [installedModuleId]);
+
+  async function searchCity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!query.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const params = new URLSearchParams({ name: query.trim(), count: "1", language: "fr", format: "json" });
+      const response = await fetch("https://geocoding-api.open-meteo.com/v1/search?" + params.toString());
+      if (!response.ok) throw new Error("La recherche de ville a échoué.");
+      const result = await response.json() as { results?: Array<{ name: string; country?: string; latitude: number; longitude: number; timezone?: string }> };
+      const found = result.results?.[0];
+      if (!found) throw new Error("Aucune ville trouvée. Essaie un nom plus précis.");
+      setQuery("");
+      await loadWeather(found);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Impossible de trouver cette ville.");
+      setBusy(false);
+    }
+  }
+
+  function useMyLocation() {
+    if (!navigator.geolocation) { setError("La géolocalisation n'est pas disponible sur cet appareil."); return; }
+    setBusy(true); setError("");
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const coords = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      try {
+        const params = new URLSearchParams({ latitude: String(coords.latitude), longitude: String(coords.longitude), count: "1", language: "fr", format: "json" });
+        const response = await fetch("https://geocoding-api.open-meteo.com/v1/reverse?" + params.toString());
+        const result = response.ok ? await response.json() as { results?: Array<{ name: string; country?: string; latitude: number; longitude: number; timezone?: string }> } : {};
+        const found = result.results?.[0];
+        await loadWeather(found ? { ...found, ...coords } : { name: "Ma position", ...coords });
+      } catch { await loadWeather({ name: "Ma position", ...coords }); }
+    }, () => { setBusy(false); setError("Position refusée ou indisponible. Recherche une ville manuellement."); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  }
+
+  return <div className="weather-widget">
+    <form className="weather-search" onSubmit={searchCity}>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher une ville…" aria-label="Ville pour la météo" />
+      <button className="install-button" type="submit" disabled={busy || !query.trim()}>Chercher</button>
+    </form>
+    <button className="weather-location" type="button" onClick={useMyLocation} disabled={busy}>◎ Utiliser ma position</button>
+    {busy && <p className="weather-state">Chargement de la météo…</p>}
+    {error && <p className="weather-error">{error}</p>}
+    {weather && place && <div className="weather-current">
+      <div className="weather-place"><strong>{place.name}</strong><span>{place.country ?? "Position actuelle"}</span></div>
+      <div className="weather-main"><strong>{Math.round(weather.temperature_2m)}°</strong><span>{weatherDescription(weather.weather_code)}</span></div>
+      <div className="weather-details">
+        <span>Ressenti <b>{Math.round(weather.apparent_temperature)}°</b></span>
+        <span>Humidité <b>{weather.relative_humidity_2m}%</b></span>
+        <span>Vent <b>{Math.round(weather.wind_speed_10m)} km/h</b></span>
+        <span>Précipitations <b>{weather.precipitation} mm</b></span>
+      </div>
+    </div>}
+    {!weather && !busy && !error && <p className="weather-state">Choisis une ville ou utilise ta position pour afficher la météo actuelle.</p>}
+    <small className="weather-credit">Données météo : Open-Meteo</small>
+  </div>;
 }
