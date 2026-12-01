@@ -185,3 +185,20 @@
 .invite-link p{margin:0;color:#b9afd1;font-size:9px;line-height:1.5}
 .invite-link .secondary-button{justify-self:start}
 @media(max-width:850px){.members-layout{grid-template-columns:1fr}}
+
+
+/* NEXUS 0.9 — global search and personal preferences */
+.global-search{position:relative;display:flex;align-items:center;gap:8px;width:min(290px,32vw);padding:8px 10px;border:1px solid #303747;border-radius:8px;background:#121722;color:#8790a3}
+.global-search>input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#e8e4f2;font:inherit;font-size:10px}
+.global-search-results{position:absolute;z-index:30;top:calc(100% + 8px);left:0;right:0;display:grid;gap:3px;padding:6px;border:1px solid #39334e;border-radius:10px;background:#171824;box-shadow:0 16px 35px #0008}
+.global-search-results button{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px;border:0;border-radius:6px;background:transparent;color:#e5e1ef;text-align:left;font:inherit;font-size:10px}
+.global-search-results button:hover{background:#29233b}
+.global-search-results small{color:#9e8bcf;font-size:8px}
+.global-search-results p{margin:0;padding:10px;color:#8990a0;font-size:10px}
+.settings-row select{max-width:210px;padding:9px 10px;border:1px solid #303747;border-radius:7px;background:#10141d;color:#eef0f6;font:inherit;font-size:10px}
+.density-compact .widget-card{padding:12px}
+.density-compact .widget-grid{gap:9px}
+.density-compact .dashboard-toolbar{padding:10px 12px}
+.density-compact .settings-row{padding-top:10px;padding-bottom:10px}
+@media(max-width:700px){.global-search{width:min(190px,42vw)}.top-actions{gap:7px}}
+@media(max-width:520px){.global-search{width:150px}.sync-state{display:none}}
