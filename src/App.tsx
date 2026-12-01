@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
-type Workspace = { id: string; name: string; description: string; created_at: string };
+type Workspace = { id: string; name: string; description: string; owner_id: string; created_at: string };
 type WorkspaceMember = { workspace_id: string; user_id: string; role_id: string | null; joined_at: string };
 type WorkspaceRole = { id: string; name: string; description: string };
 type Dashboard = { id: string; workspace_id: string; name: string; description: string; icon: string; is_home: boolean; created_at: string };
@@ -73,7 +73,7 @@ export default function App() {
     if (!client || !user) { setWorkspaces([]); setActive(null); return; }
     let alive = true;
     const load = async () => {
-      const { data, error } = await client.from("workspaces").select("id,name,description,created_at").is("deleted_at", null).order("created_at");
+      const { data, error } = await client.from("workspaces").select("id,name,description,owner_id,created_at").is("deleted_at", null).order("created_at");
       if (!alive) return;
       if (error) { setMessage(error.message); return; }
       const items = (data ?? []) as Workspace[];
@@ -168,7 +168,7 @@ export default function App() {
     }
     const { data, error } = await supabase.from("workspaces").insert({
       name: workspaceName.trim(), description: description.trim(),
-    }).select("id,name,description,created_at").single();
+    }).select("id,name,description,owner_id,created_at").single();
     setBusy(false);
     if (error) { setMessage(error.message); return; }
     const created = data as Workspace;
@@ -274,7 +274,7 @@ export default function App() {
       if (error) { setMessage(error.message); return; }
       window.history.replaceState({}, "", window.location.pathname);
       const { data: workspacesData, error: workspaceError } = await supabase!.from("workspaces")
-        .select("id,name,description,created_at").is("deleted_at", null).order("created_at");
+        .select("id,name,description,owner_id,created_at").is("deleted_at", null).order("created_at");
       if (workspaceError) { setMessage(workspaceError.message); return; }
       const items = (workspacesData ?? []) as Workspace[];
       setWorkspaces(items);
@@ -525,7 +525,7 @@ export default function App() {
           </>}
 
           {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div>
-            <div className="members-layout"><section className="settings-card"><div className="section-heading"><div><h2>Membres de l’espace</h2><p>{members.length} membre{members.length > 1 ? "s" : ""} enregistré{members.length > 1 ? "s" : ""}</p></div></div>{members.length === 0 ? <p className="notes-empty">Aucun membre supplémentaire pour le moment.</p> : members.map((member) => <div className="settings-row member-row" key={member.user_id}><div><strong>{member.user_id === user.id ? "Toi" : "Membre"}</strong><p className="mono">{member.user_id}</p></div><span className="settings-status">{workspaceRoles.find((role) => role.id === member.role_id)?.name ?? "Membre"}</span></div>)}</section>
+            <div className="members-layout"><section className="settings-card"><div className="section-heading"><div><h2>Membres de l’espace</h2><p>{members.length} membre{members.length > 1 ? "s" : ""} enregistré{members.length > 1 ? "s" : ""}</p></div></div>{active && !members.some((member) => member.user_id === active.owner_id) && <div className="settings-row member-row" key="workspace-owner"><div><strong>Propriétaire de l’espace</strong><p className="mono">{active.owner_id}</p></div><span className="settings-status">Propriétaire</span></div>}{members.length === 0 && !active ? <p className="notes-empty">Aucun membre supplémentaire pour le moment.</p> : members.map((member) => <div className="settings-row member-row" key={member.user_id}><div><strong>{member.user_id === user.id ? "Toi" : "Membre"}</strong><p className="mono">{member.user_id}</p></div><span className="settings-status">{workspaceRoles.find((role) => role.id === member.role_id)?.name ?? "Membre"}</span></div>)}</section>
             <section className="settings-card"><div className="section-heading"><div><h2>Inviter une personne</h2><p>Crée un lien sécurisé à transmettre à la personne invitée.</p></div></div><form className="invite-form" onSubmit={createInvitation}><label>Adresse e-mail<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="nom@exemple.fr" required/></label><label>Rôle<select value={inviteRoleId} onChange={(event) => setInviteRoleId(event.target.value)}>{workspaceRoles.map((role) => <option key={role.id} value={role.id}>{role.name} — {role.description}</option>)}</select></label><button className="primary-button" disabled={busy || !active}>{busy ? "Création…" : "Générer le lien"} <Plus size={15}/></button></form>{inviteLink && <div className="invite-link"><p>Lien prêt à transmettre (valable 7 jours, utilisable une seule fois) :</p><input readOnly value={inviteLink}/><button className="secondary-button compact" type="button" onClick={() => void navigator.clipboard?.writeText(inviteLink)}>Copier le lien</button></div>}</section></div></>}
           {view === "settings" && <><div className="page-title-row"><div><div className="eyebrow"><Settings2 size={14} /> CONFIGURATION</div><h1>Paramètres</h1><p className="muted">Les informations de ton compte et de ton espace.</p></div></div><div className="settings-card"><div className="settings-row"><div><strong>Compte connecté</strong><p>{user.email}</p></div><span className="settings-status"><Check size={14} /> Authentifié</span></div><div className="settings-row"><div><strong>Espace actif</strong><p>{active?.name ?? "Aucun espace sélectionné"}</p></div><span className="settings-status">{active ? "Disponible" : "—"}</span></div><div className="settings-row"><div><strong>Densité de l’interface</strong><p>Choisis l’espacement des cartes et des listes.</p></div><select value={preferences.density} onChange={(event) => void updatePreferences({ density: event.target.value as typeof preferences.density })}><option value="comfortable">Confortable</option><option value="compact">Compacte</option></select></div><div className="settings-row"><div><strong>Page de démarrage</strong><p>La section ouverte à ta connexion.</p></div><select value={preferences.startup} onChange={(event) => void updatePreferences({ startup: event.target.value as typeof preferences.startup })}><option value="overview">Vue d’ensemble</option><option value="dashboards">Dashboards</option><option value="modules">Modules</option></select></div><div className="settings-row"><div><strong>Identifiant utilisateur</strong><p className="mono">{user.id}</p></div><button className="secondary-button compact" onClick={() => void navigator.clipboard?.writeText(user.id)}>Copier</button></div></div></>}
         </div>
