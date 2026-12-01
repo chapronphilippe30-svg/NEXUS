@@ -132,3 +132,29 @@
 .task-item.is-done{opacity:.62}
 .task-item.is-done .task-copy>strong{text-decoration:line-through;color:#9da3b0}
 @media(max-width:560px){.task-form-row{grid-template-columns:1fr}}
+
+
+/* NEXUS 0.5 — native calendar */
+.calendar-widget{display:grid;gap:12px;margin-top:15px}
+.calendar-head{display:flex;align-items:center;gap:8px}
+.calendar-head>strong{flex:1;text-align:center;color:#e8e4f2;font:600 12px 'Space Grotesk';text-transform:capitalize}
+.calendar-head .install-button{display:inline-flex;align-items:center;gap:5px}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.calendar-weekdays span{padding:5px 0;color:#777f91;text-align:center;font-size:8px;font-weight:700}
+.calendar-day{position:relative;display:grid;place-items:center;min-width:0;aspect-ratio:1;border:1px solid transparent;border-radius:7px;background:#171b26;color:#c7c9d4;font-size:10px}
+.calendar-day:disabled{background:transparent}
+.calendar-day:not(:disabled):hover{border-color:#65548f;background:#242033}
+.calendar-day.selected{border-color:#8b70d1;background:#30264b;color:#fff}
+.calendar-day.today{color:#c3aaff}
+.calendar-day i{position:absolute;bottom:3px;width:4px;height:4px;border-radius:50%;background:#a98cf3;font-size:0}
+.calendar-compose{display:grid;gap:8px;padding:12px;border:1px solid #39334e;border-radius:9px;background:#14131e}
+.calendar-compose input,.calendar-compose textarea{width:100%;padding:9px 10px;border:1px solid #303747;border-radius:7px;background:#10141d;color:#eef0f6;font:inherit;font-size:10px}
+.calendar-compose .install-button{justify-self:end}
+.calendar-events{display:grid;gap:8px}
+.calendar-events-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#e3deef;font-size:10px;text-transform:capitalize}
+.calendar-events-title span{color:#7f8798;font-size:8px}
+.calendar-event{display:flex;align-items:flex-start;gap:9px;padding:10px;border:1px solid #292e3b;border-radius:8px;background:#121620}
+.calendar-event>div{flex:1;min-width:0}
+.calendar-event strong{color:#e8e4f2;font-size:10px}
+.calendar-event p{margin:4px 0 0;color:#969dac;font-size:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:560px){.calendar-grid{gap:2px}.calendar-day{border-radius:5px;font-size:9px}.calendar-weekdays span{font-size:7px}}
