@@ -366,7 +366,7 @@ export default function App() {
     setDraggedWidgetId(null);
     setBusy(true); setMessage("");
     const results = await Promise.all(reordered.map((item, index) => client.from("dashboard_widgets")
-      .update({ layout: { ...item.layout, x: (index % 2) * 6, y: Math.floor(index / 2) * 2, w: 6, h: 2 } })
+      .update({ layout: { ...item.layout, x: Number(item.layout.w ?? 6) >= 12 ? 0 : (index % 2) * 6, y: index * 2, w: Number(item.layout.w ?? 6), h: Number(item.layout.h ?? 2) } })
       .eq("id", item.id)));
     const failed = results.find((result) => result.error);
     setBusy(false);
