@@ -795,7 +795,7 @@ function WeatherWidget({ installedModuleId }: { installedModuleId: string }) {
   const [error, setError] = useState("");
 
   async function loadWeather(nextPlace: WeatherPlace) {
-    setBusy(true); setError(""); setPlace(nextPlace);
+    setBusy(true); setError(""); setPlace(nextPlace); setWeather(null);
     try {
       const params = new URLSearchParams({
         latitude: String(nextPlace.latitude), longitude: String(nextPlace.longitude),
@@ -845,15 +845,8 @@ function WeatherWidget({ installedModuleId }: { installedModuleId: string }) {
   function useMyLocation() {
     if (!navigator.geolocation) { setError("La géolocalisation n'est pas disponible sur cet appareil."); return; }
     setBusy(true); setError("");
-    navigator.geolocation.getCurrentPosition(async (position) => {
-      const coords = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-      try {
-        const params = new URLSearchParams({ latitude: String(coords.latitude), longitude: String(coords.longitude), count: "1", language: "fr", format: "json" });
-        const response = await fetch("https://geocoding-api.open-meteo.com/v1/reverse?" + params.toString());
-        const result = response.ok ? await response.json() as { results?: Array<{ name: string; country?: string; latitude: number; longitude: number; timezone?: string }> } : {};
-        const found = result.results?.[0];
-        await loadWeather(found ? { ...found, ...coords } : { name: "Ma position", ...coords });
-      } catch { await loadWeather({ name: "Ma position", ...coords }); }
+    navigator.geolocation.getCurrentPosition((position) => {
+      void loadWeather({ name: "Ma position", latitude: position.coords.latitude, longitude: position.coords.longitude });
     }, () => { setBusy(false); setError("Position refusée ou indisponible. Recherche une ville manuellement."); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
   }
 
