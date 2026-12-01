@@ -4,13 +4,15 @@ import type { ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, Bell, Blocks, Check, ChevronDown, CircleHelp,
   Command, Compass, FolderKanban, LayoutDashboard, LockKeyhole, LogOut, Plus,
-  Search, Settings2, ShieldCheck, Sparkles, Users, X, Grid2X2, Layers3,
+  Search, Settings2, ShieldCheck, Sparkles, Users, X, Grid2X2, Layers3, Trash2,
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 type Workspace = { id: string; name: string; description: string; created_at: string };
 type Dashboard = { id: string; workspace_id: string; name: string; description: string; icon: string; is_home: boolean; created_at: string };
 type ModuleItem = { id: string; slug: string; name: string; description: string; category: string; icon: string; is_native: boolean };
+type InstalledItem = { id: string; module_version_id: string; display_name: string | null; module_id: string; module_name: string; slug: string };
+type Widget = { id: string; dashboard_id: string; installed_module_id: string; config: Record<string, unknown>; layout: Record<string, unknown>; created_at: string };
 type View = "overview" | "dashboards" | "dashboard" | "modules" | "members" | "settings";
 
 export default function App() {
@@ -27,6 +29,10 @@ export default function App() {
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [installedSlugs, setInstalledSlugs] = useState<string[]>([]);
+  const [installedItems, setInstalledItems] = useState<InstalledItem[]>([]);
+  const [widgets, setWidgets] = useState<Widget[]>([]);
+  const [showAddWidget, setShowAddWidget] = useState(false);
+  const [widgetModuleId, setWidgetModuleId] = useState("");
   const [selectedDashboard, setSelectedDashboard] = useState<Dashboard | null>(null);
   const [view, setView] = useState<View>("overview");
   const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
@@ -87,21 +93,28 @@ export default function App() {
 
   useEffect(() => {
     const client = supabase;
-    if (!client || !active) { setInstalledSlugs([]); return; }
+    if (!client || !active) { setInstalledSlugs([]); setInstalledItems([]); return; }
     let alive = true;
     const load = async () => {
       const { data: installed, error } = await client.from("installed_modules")
-        .select("module_version_id").eq("workspace_id", active.id);
+        .select("id,module_version_id,display_name").eq("workspace_id", active.id);
       if (!alive) return;
       if (error) { setMessage(error.message); return; }
       const versionIds = (installed ?? []).map((row) => row.module_version_id as string);
-      if (!versionIds.length) { setInstalledSlugs([]); return; }
+      if (!versionIds.length) { setInstalledSlugs([]); setInstalledItems([]); return; }
       const { data: versions, error: versionError } = await client.from("module_versions")
         .select("id,module_id").in("id", versionIds);
       if (!alive) return;
       if (versionError) { setMessage(versionError.message); return; }
-      const moduleIds = new Set((versions ?? []).map((row) => row.module_id as string));
-      setInstalledSlugs(modules.filter((item) => moduleIds.has(item.id)).map((item) => item.slug));
+      const versionMap = new Map((versions ?? []).map((row) => [row.id as string, row.module_id as string]));
+      const mapped = (installed ?? []).flatMap((row) => {
+        const moduleId = versionMap.get(row.module_version_id as string);
+        const module = modules.find((item) => item.id === moduleId);
+        return module ? [{ id: row.id as string, module_version_id: row.module_version_id as string,
+          display_name: row.display_name as string | null, module_id: module.id, module_name: module.name, slug: module.slug }] : [];
+      });
+      setInstalledItems(mapped);
+      setInstalledSlugs([...new Set(mapped.map((item) => item.slug))]);
     };
     void load();
     return () => { alive = false; };
@@ -195,6 +208,47 @@ export default function App() {
     setBusy(false);
     if (error) { setMessage(error.message); return; }
     setInstalledSlugs((items) => [...items, item.slug]);
+  }
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !selectedDashboard) { setWidgets([]); return; }
+    let alive = true;
+    client.from("dashboard_widgets").select("id,dashboard_id,installed_module_id,config,layout,created_at")
+      .eq("dashboard_id", selectedDashboard.id).order("created_at")
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) setMessage(error.message);
+        else setWidgets((data ?? []) as Widget[]);
+      });
+    return () => { alive = false; };
+  }, [selectedDashboard?.id]);
+
+  async function addWidget(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !active || !selectedDashboard || !widgetModuleId) return;
+    setBusy(true); setMessage("");
+    const installed = installedItems.find((item) => item.id === widgetModuleId);
+    if (!installed) { setBusy(false); setMessage("Ce module n'est plus installé dans cet espace."); return; }
+    const { data, error } = await supabase.from("dashboard_widgets").insert({
+      workspace_id: active.id, dashboard_id: selectedDashboard.id,
+      installed_module_id: installed.id,
+      config: { title: installed.display_name || installed.module_name },
+      layout: { x: 0, y: widgets.length * 2, w: 6, h: 2 },
+    }).select("id,dashboard_id,installed_module_id,config,layout,created_at").single();
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    setWidgets((items) => [...items, data as Widget]);
+    setWidgetModuleId(""); setShowAddWidget(false);
+  }
+
+  async function removeWidget(widgetId: string) {
+    if (!supabase) return;
+    setBusy(true); setMessage("");
+    const { error } = await supabase.from("dashboard_widgets").delete().eq("id", widgetId);
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    setWidgets((items) => items.filter((item) => item.id !== widgetId));
   }
 
   async function signOut() {
@@ -305,10 +359,20 @@ export default function App() {
           {view === "dashboard" && selectedDashboard && <>
             <button className="back-link" onClick={() => setView("dashboards")}><ArrowLeft size={15} /> Tous les dashboards</button>
             <div className="page-title-row dashboard-title-row"><div><div className="eyebrow"><LayoutDashboard size={14} /> TABLEAU DE BORD</div><h1>{selectedDashboard.name}</h1><p className="muted">{selectedDashboard.description || "Personnalise cet espace avec tes modules et widgets."}</p></div><button className="secondary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button></div>
-            <div className="dashboard-canvas">
-              <div className="canvas-empty-icon"><Layers3 size={27} /></div><h2>Un espace à construire.</h2><p>Ce dashboard est créé et enregistré dans ton espace de travail. La prochaine étape sera d’y ajouter des widgets interactifs.</p>
-              <button className="primary-button" onClick={() => setView("modules")}><Plus size={16} /> Découvrir les modules</button>
+            <div className="dashboard-toolbar">
+              <div><strong>{widgets.length} widget{widgets.length > 1 ? "s" : ""}</strong><span> · Enregistrés dans cet espace</span></div>
+              <button className="primary-button" disabled={!installedItems.length || busy} onClick={() => setShowAddWidget(true)}><Plus size={16} /> Ajouter un widget</button>
             </div>
+            {widgets.length === 0 ? <div className="dashboard-canvas">
+              <div className="canvas-empty-icon"><Layers3 size={27} /></div><h2>Ton dashboard est prêt.</h2><p>Installe d’abord un module, puis ajoute-le ici sous forme de widget. Tu pourras ensuite organiser ton espace.</p>
+              <button className="primary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button>
+            </div> : <div className="widget-grid">{widgets.map((widget) => {
+              const installed = installedItems.find((item) => item.id === widget.installed_module_id);
+              return <article className="widget-card" key={widget.id}>
+                <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}</small></div><button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button></div>
+                <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>
+              </article>;
+            })}</div>}
             <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
           </>}
 
@@ -326,6 +390,7 @@ export default function App() {
 
       {showCreateWorkspace && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateWorkspace(false); }}><form className="modal" onSubmit={createWorkspace}><div className="modal-head"><div><div className="card-kicker">NOUVEL ENVIRONNEMENT</div><h2>Créer un espace</h2></div><button type="button" className="icon-button" onClick={() => setShowCreateWorkspace(false)}><X size={18} /></button></div><label>Nom de l’espace<input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Ex. Projets personnels" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="À quoi servira cet espace ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreateWorkspace(false)}>Annuler</button><button className="primary-button" disabled={busy || !workspaceName.trim()}>{busy ? "Création…" : "Créer l’espace"} <ArrowRight size={16} /></button></div></form></div>}
 
+      {showAddWidget && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAddWidget(false); }}><form className="modal" onSubmit={addWidget}><div className="modal-head"><div><div className="card-kicker">COMPOSITION DU DASHBOARD</div><h2>Ajouter un widget</h2></div><button type="button" className="icon-button" onClick={() => setShowAddWidget(false)}><X size={18}/></button></div>{installedItems.length ? <label>Module installé<select value={widgetModuleId} onChange={(e) => setWidgetModuleId(e.target.value)} required><option value="">Choisir un module…</option>{installedItems.map((item) => <option key={item.id} value={item.id}>{item.display_name || item.module_name}</option>)}</select></label> : <div className="notice">Aucun module installé. Installe-en un depuis le catalogue avant de continuer.</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowAddWidget(false)}>Annuler</button><button className="primary-button" disabled={busy || !widgetModuleId}>{busy ? "Ajout…" : "Ajouter au dashboard"} <ArrowRight size={16}/></button></div></form></div>}
       {showCreateDashboard && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateDashboard(false); }}><form className="modal" onSubmit={createDashboard}><div className="modal-head"><div><div className="card-kicker">NOUVEAU TABLEAU DE BORD</div><h2>Créer un dashboard</h2></div><button type="button" className="icon-button" onClick={() => setShowCreateDashboard(false)}><X size={18} /></button></div><label>Nom du dashboard<input autoFocus value={dashboardName} onChange={(e) => setDashboardName(e.target.value)} placeholder="Ex. Vue générale" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={dashboardDescription} onChange={(e) => setDashboardDescription(e.target.value)} placeholder="À quoi servira ce dashboard ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreateDashboard(false)}>Annuler</button><button className="primary-button" disabled={busy || !dashboardName.trim()}>{busy ? "Création…" : "Créer le dashboard"} <ArrowRight size={16} /></button></div></form></div>}
     </main>
   );
