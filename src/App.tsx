@@ -310,7 +310,7 @@ export default function App() {
       .then(({ data, error }) => {
         if (!alive) return;
         if (error) setMessage(error.message);
-        else setWidgets((data ?? []) as Widget[]);
+        else setWidgets(((data ?? []) as Widget[]).sort((a, b) => Number(a.layout.y ?? 0) - Number(b.layout.y ?? 0) || Number(a.layout.x ?? 0) - Number(b.layout.x ?? 0)));
       });
     return () => { alive = false; };
   }, [selectedDashboard?.id]);
