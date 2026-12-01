@@ -169,3 +169,19 @@
 .widget-editing .widget-card-head{padding-bottom:8px}
 .widget-dragging{opacity:.42;transform:scale(.985)}
 @media(max-width:650px){.widget-wide{grid-column:span 1}.dashboard-toolbar-actions{width:100%}.dashboard-toolbar-actions>*{flex:1;justify-content:center}}
+
+
+/* NEXUS 0.8 — workspace collaboration */
+.members-layout{display:grid;grid-template-columns:1.1fr .9fr;gap:15px;align-items:start}
+.members-layout .settings-card{min-width:0}
+.members-layout .section-heading{margin:0 0 14px}
+.member-row{padding:12px 0}
+.member-row .mono{max-width:100%;overflow-wrap:anywhere}
+.invite-form{display:grid;gap:12px}
+.invite-form label{display:grid;gap:6px;color:#a6a2b3;font-size:10px}
+.invite-form input,.invite-form select,.invite-link input{width:100%;min-width:0;padding:10px 11px;border:1px solid #303747;border-radius:8px;background:#10141d;color:#eef0f6;font:inherit;font-size:10px}
+.invite-form .primary-button{justify-self:start}
+.invite-link{display:grid;gap:8px;margin-top:14px;padding:12px;border:1px solid #4b3d6c;border-radius:9px;background:#191526}
+.invite-link p{margin:0;color:#b9afd1;font-size:9px;line-height:1.5}
+.invite-link .secondary-button{justify-self:start}
+@media(max-width:850px){.members-layout{grid-template-columns:1fr}}
