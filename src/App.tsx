@@ -354,7 +354,8 @@ export default function App() {
   }
 
   async function moveWidget(targetId: string) {
-    if (!supabase || !draggedWidgetId || draggedWidgetId === targetId) return;
+    const client = supabase;
+    if (!client || !draggedWidgetId || draggedWidgetId === targetId) return;
     const reordered = [...widgets];
     const from = reordered.findIndex((item) => item.id === draggedWidgetId);
     const to = reordered.findIndex((item) => item.id === targetId);
@@ -364,7 +365,7 @@ export default function App() {
     setWidgets(reordered);
     setDraggedWidgetId(null);
     setBusy(true); setMessage("");
-    const results = await Promise.all(reordered.map((item, index) => supabase.from("dashboard_widgets")
+    const results = await Promise.all(reordered.map((item, index) => client.from("dashboard_widgets")
       .update({ layout: { ...item.layout, x: (index % 2) * 6, y: Math.floor(index / 2) * 2, w: 6, h: 2 } })
       .eq("id", item.id)));
     const failed = results.find((result) => result.error);
