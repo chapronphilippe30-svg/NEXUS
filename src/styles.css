@@ -202,3 +202,25 @@
 .density-compact .settings-row{padding-top:10px;padding-bottom:10px}
 @media(max-width:700px){.global-search{width:min(190px,42vw)}.top-actions{gap:7px}}
 @media(max-width:520px){.global-search{width:150px}.sync-state{display:none}}
+
+
+/* NEXUS 1.0 — live weather widget */
+.weather-widget{display:grid;gap:10px;margin-top:15px}
+.weather-search{display:flex;gap:7px;min-width:0}
+.weather-search input{flex:1;min-width:0;padding:9px 10px;border:1px solid #303747;border-radius:7px;background:#10141d;color:#eef0f6;font:inherit;font-size:10px}
+.weather-location{justify-self:start;padding:0;border:0;background:transparent;color:#a994e6;font-size:9px}
+.weather-location:disabled{opacity:.5}
+.weather-current{display:grid;gap:12px;padding:14px;border:1px solid #343044;border-radius:10px;background:radial-gradient(ellipse at top right,#29213f,#141720 70%)}
+.weather-place{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.weather-place strong{color:#f0edf8;font:600 13px 'Space Grotesk'}
+.weather-place span,.weather-credit{color:#7f8798;font-size:8px}
+.weather-main{display:flex;align-items:center;gap:13px}
+.weather-main strong{color:#f4f1fb;font:600 44px/1 'Space Grotesk';letter-spacing:-2px}
+.weather-main span{color:#c3b4e8;font-size:11px}
+.weather-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.weather-details span{display:flex;justify-content:space-between;gap:5px;padding-top:7px;border-top:1px solid #ffffff12;color:#8991a2;font-size:9px}
+.weather-details b{color:#e2ddef;font-weight:600}
+.weather-state,.weather-error{margin:0;padding:12px;border:1px dashed #39334e;border-radius:8px;color:#939bad;font-size:9px;line-height:1.6}
+.weather-error{border-color:#68404a;color:#ffabb4}
+.weather-credit{justify-self:end}
+@media(max-width:560px){.weather-details{grid-template-columns:1fr}}
