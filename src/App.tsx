@@ -228,7 +228,7 @@ export default function App() {
       .then(({ data, error }) => {
         if (!alive) return;
         if (error) { setMessage(error.message); return; }
-        if (data?.preferences) setPreferences((current) => ({ ...current, ...(data.preferences as Partial<typeof current>) }));
+        if (data?.preferences) { const saved = { ...preferences, ...(data.preferences as Partial<typeof preferences>) }; setPreferences(saved); setView(saved.startup); }
       });
     return () => { alive = false; };
   }, [user?.id]);
@@ -434,7 +434,7 @@ export default function App() {
     view === "members" ? "Membres" : view === "settings" ? "Paramètres" : "Vue d’ensemble";
 
   return (
-    <main className="app-shell">
+    <main className={preferences.density === "compact" ? "app-shell density-compact" : "app-shell"}>
       <aside className="sidebar">
         <Brand />
         <div className="workspace-picker">
