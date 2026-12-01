@@ -374,7 +374,9 @@ export default function App() {
                   ? <NotesWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
                   : installed?.slug === "tasks"
                     ? <TasksWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
-                    : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
+                    : installed?.slug === "calendar"
+                      ? <CalendarWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
+                      : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
               </article>;
             })}</div>}
             <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
@@ -533,6 +535,85 @@ function TasksWidget({ installedModuleId, workspaceId, userId }: { installedModu
       <button className="icon-button danger-icon" type="button" title="Supprimer la tâche" disabled={busy} onClick={() => void deleteTask(task.id)}><Trash2 size={14}/></button>
     </article>)}</div>
   </div>;
+}
+
+
+function CalendarWidget({ installedModuleId, workspaceId, userId }: { installedModuleId: string; workspaceId: string; userId: string }) {
+  type EventItem = { id: string; data: { title?: string; description?: string; date?: string; color?: string }; created_at: string };
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selectedDate, setSelectedDate] = useState(() => localDateKey(new Date()));
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [eventDate, setEventDate] = useState(() => localDateKey(new Date()));
+  const [showForm, setShowForm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    supabase.from("module_records").select("id,data,created_at")
+      .eq("installed_module_id", installedModuleId).is("deleted_at", null).order("created_at", { ascending: false })
+      .then(({ data, error: loadError }) => {
+        if (!alive) return;
+        if (loadError) setError(loadError.message);
+        else setEvents((data ?? []) as EventItem[]);
+      });
+    return () => { alive = false; };
+  }, [installedModuleId]);
+
+  async function createEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !title.trim() || !eventDate) return;
+    setBusy(true); setError("");
+    const { data, error: saveError } = await supabase.from("module_records").insert({
+      workspace_id: workspaceId, installed_module_id: installedModuleId, created_by: userId,
+      data: { title: title.trim(), description: description.trim(), date: eventDate, color: "purple" },
+    }).select("id,data,created_at").single();
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setEvents((items) => [data as EventItem, ...items]);
+    setSelectedDate(eventDate); setMonth(new Date(Number(eventDate.slice(0,4)), Number(eventDate.slice(5,7))-1, 1));
+    setTitle(""); setDescription(""); setShowForm(false);
+  }
+
+  async function deleteEvent(id: string) {
+    if (!supabase) return;
+    setBusy(true); setError("");
+    const { error: deleteError } = await supabase.from("module_records").delete().eq("id", id);
+    setBusy(false);
+    if (deleteError) { setError(deleteError.message); return; }
+    setEvents((items) => items.filter((item) => item.id !== id));
+  }
+
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstOffset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+  const dayCount = new Date(year, monthIndex + 1, 0).getDate();
+  const cells = Array.from({ length: Math.ceil((firstOffset + dayCount) / 7) * 7 }, (_, index) => {
+    const day = index - firstOffset + 1;
+    return day > 0 && day <= dayCount ? day : null;
+  });
+  const selectedEvents = events.filter((item) => item.data.date === selectedDate);
+  const monthName = month.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+
+  return <div className="calendar-widget">
+    <div className="calendar-head"><button type="button" className="icon-button" aria-label="Mois précédent" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}><ArrowLeft size={15}/></button><strong>{monthName}</strong><button type="button" className="icon-button" aria-label="Mois suivant" onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}><ArrowRight size={15}/></button><button type="button" className="install-button" onClick={() => { setEventDate(selectedDate); setShowForm((value) => !value); }}><Plus size={12}/>{showForm ? "Fermer" : "Événement"}</button></div>
+    <div className="calendar-grid calendar-weekdays">{["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"].map((day) => <span key={day}>{day}</span>)}</div>
+    <div className="calendar-grid calendar-days">{cells.map((day, index) => {
+      const key = day ? localDateKey(new Date(year, monthIndex, day)) : "";
+      const count = events.filter((item) => item.data.date === key).length;
+      return <button type="button" key={index} disabled={!day} className={`calendar-day ${key === selectedDate ? "selected" : ""} ${key === localDateKey(new Date()) ? "today" : ""}`} onClick={() => day && setSelectedDate(key)}>{day ?? ""}{count > 0 && <i>{count}</i>}</button>;
+    })}</div>
+    {showForm && <form className="calendar-compose" onSubmit={createEvent}><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nom de l’événement" maxLength={120} required/><input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} required/><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Détails (facultatifs)" rows={2}/><button className="install-button" disabled={busy || !title.trim()}>{busy ? "Enregistrement…" : "Ajouter au calendrier"} <Plus size={12}/></button></form>}
+    {error && <div className="notice">{error}</div>}
+    <div className="calendar-events"><div className="calendar-events-title"><strong>{new Date(selectedDate + "T12:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}</strong><span>{selectedEvents.length} événement{selectedEvents.length > 1 ? "s" : ""}</span></div>{selectedEvents.length === 0 ? <p className="notes-empty">Aucun événement prévu.</p> : selectedEvents.map((item) => <article className="calendar-event" key={item.id}><div><strong>{item.data.title || "Sans titre"}</strong>{item.data.description && <p>{item.data.description}</p>}</div><button type="button" className="icon-button danger-icon" title="Supprimer l’événement" disabled={busy} onClick={() => void deleteEvent(item.id)}><Trash2 size={14}/></button></article>)}</div>
+  </div>;
+}
+
+function localDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 
 function StatCard({ icon, label, value, detail }: { icon: ReactNode; label: string; value: string; detail: string }) {
