@@ -370,7 +370,9 @@ export default function App() {
               const installed = installedItems.find((item) => item.id === widget.installed_module_id);
               return <article className="widget-card" key={widget.id}>
                 <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}</small></div><button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button></div>
-                <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>
+                {installed?.slug === "notes"
+                  ? <NotesWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
+                  : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
               </article>;
             })}</div>}
             <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
@@ -394,6 +396,64 @@ export default function App() {
       {showCreateDashboard && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateDashboard(false); }}><form className="modal" onSubmit={createDashboard}><div className="modal-head"><div><div className="card-kicker">NOUVEAU TABLEAU DE BORD</div><h2>Créer un dashboard</h2></div><button type="button" className="icon-button" onClick={() => setShowCreateDashboard(false)}><X size={18} /></button></div><label>Nom du dashboard<input autoFocus value={dashboardName} onChange={(e) => setDashboardName(e.target.value)} placeholder="Ex. Vue générale" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={dashboardDescription} onChange={(e) => setDashboardDescription(e.target.value)} placeholder="À quoi servira ce dashboard ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreateDashboard(false)}>Annuler</button><button className="primary-button" disabled={busy || !dashboardName.trim()}>{busy ? "Création…" : "Créer le dashboard"} <ArrowRight size={16} /></button></div></form></div>}
     </main>
   );
+}
+
+
+function NotesWidget({ installedModuleId, workspaceId, userId }: { installedModuleId: string; workspaceId: string; userId: string }) {
+  const [notes, setNotes] = useState<{ id: string; data: { title?: string; content?: string }; created_at: string }[]>([]);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    supabase.from("module_records").select("id,data,created_at")
+      .eq("installed_module_id", installedModuleId).is("deleted_at", null).order("created_at", { ascending: false })
+      .then(({ data, error: loadError }) => {
+        if (!alive) return;
+        if (loadError) setError(loadError.message);
+        else setNotes((data ?? []) as typeof notes);
+      });
+    return () => { alive = false; };
+  }, [installedModuleId]);
+
+  async function saveNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !title.trim() || !content.trim()) return;
+    setBusy(true); setError("");
+    const { data, error: saveError } = await supabase.from("module_records").insert({
+      workspace_id: workspaceId, installed_module_id: installedModuleId,
+      created_by: userId, data: { title: title.trim(), content: content.trim() },
+    }).select("id,data,created_at").single();
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setNotes((items) => [data as typeof notes[number], ...items]);
+    setTitle(""); setContent("");
+  }
+
+  async function deleteNote(id: string) {
+    if (!supabase) return;
+    setBusy(true); setError("");
+    const { error: deleteError } = await supabase.from("module_records").delete().eq("id", id);
+    setBusy(false);
+    if (deleteError) { setError(deleteError.message); return; }
+    setNotes((items) => items.filter((note) => note.id !== id));
+  }
+
+  return <div className="notes-widget">
+    <form className="note-compose" onSubmit={saveNote}>
+      <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Titre de la note" maxLength={120} required/>
+      <textarea value={content} onChange={(event) => setContent(event.target.value)} placeholder="Écris quelque chose…" rows={3} required/>
+      <button className="install-button" disabled={busy || !title.trim() || !content.trim()}>{busy ? "Enregistrement…" : "Enregistrer la note"} <Plus size={12}/></button>
+    </form>
+    {error && <div className="notice">{error}</div>}
+    <div className="notes-list">{notes.length === 0 ? <p className="notes-empty">Aucune note pour le moment.</p> : notes.map((note) => <article className="note-item" key={note.id}>
+      <div><strong>{note.data.title || "Sans titre"}</strong><p>{note.data.content}</p><small>{new Date(note.created_at).toLocaleString("fr-FR")}</small></div>
+      <button className="icon-button danger-icon" title="Supprimer la note" disabled={busy} onClick={() => void deleteNote(note.id)}><Trash2 size={14}/></button>
+    </article>)}</div>
+  </div>;
 }
 
 function StatCard({ icon, label, value, detail }: { icon: ReactNode; label: string; value: string; detail: string }) {
