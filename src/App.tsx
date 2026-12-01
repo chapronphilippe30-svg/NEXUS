@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import type { ReactNode } from "react";
 import {
-  Activity, ArrowLeft, ArrowRight, Bell, Blocks, Check, ChevronDown, CircleHelp,
+  ArrowLeft, ArrowRight, Bell, Blocks, Check, ChevronDown, CircleHelp,
   Command, Compass, FolderKanban, LayoutDashboard, LockKeyhole, LogOut, Plus,
   Search, Settings2, ShieldCheck, Sparkles, Users, X, Grid2X2, Layers3,
 } from "lucide-react";
@@ -285,7 +286,7 @@ export default function App() {
   );
 }
 
-function StatCard({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: string; detail: string }) {
+function StatCard({ icon, label, value, detail }: { icon: ReactNode; label: string; value: string; detail: string }) {
   return <article className="stat-card"><div className="stat-icon">{icon}</div><div className="stat-label">{label}</div><div className="stat-value">{value}</div><div className="stat-detail">{detail}</div></article>;
 }
 
