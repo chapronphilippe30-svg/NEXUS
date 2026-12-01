@@ -33,6 +33,8 @@ export default function App() {
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [showAddWidget, setShowAddWidget] = useState(false);
   const [widgetModuleId, setWidgetModuleId] = useState("");
+  const [editingWidgets, setEditingWidgets] = useState(false);
+  const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
   const [selectedDashboard, setSelectedDashboard] = useState<Dashboard | null>(null);
   const [view, setView] = useState<View>("overview");
   const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
@@ -251,6 +253,28 @@ export default function App() {
     setWidgets((items) => items.filter((item) => item.id !== widgetId));
   }
 
+  async function moveWidget(targetId: string) {
+    if (!supabase || !draggedWidgetId || draggedWidgetId === targetId) return;
+    const reordered = [...widgets];
+    const from = reordered.findIndex((item) => item.id === draggedWidgetId);
+    const to = reordered.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = reordered.splice(from, 1);
+    reordered.splice(to, 0, moved);
+    setWidgets(reordered);
+    setDraggedWidgetId(null);
+    setBusy(true); setMessage("");
+    const results = await Promise.all(reordered.map((item, index) => supabase.from("dashboard_widgets")
+      .update({ layout: { ...item.layout, x: (index % 2) * 6, y: Math.floor(index / 2) * 2, w: 6, h: 2 } })
+      .eq("id", item.id)));
+    const failed = results.find((result) => result.error);
+    setBusy(false);
+    if (failed?.error) {
+      setMessage("Le nouvel ordre n'a pas pu être enregistré : " + failed.error.message);
+      return;
+    }
+  }
+
   async function signOut() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -360,16 +384,16 @@ export default function App() {
             <button className="back-link" onClick={() => setView("dashboards")}><ArrowLeft size={15} /> Tous les dashboards</button>
             <div className="page-title-row dashboard-title-row"><div><div className="eyebrow"><LayoutDashboard size={14} /> TABLEAU DE BORD</div><h1>{selectedDashboard.name}</h1><p className="muted">{selectedDashboard.description || "Personnalise cet espace avec tes modules et widgets."}</p></div><button className="secondary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button></div>
             <div className="dashboard-toolbar">
-              <div><strong>{widgets.length} widget{widgets.length > 1 ? "s" : ""}</strong><span> · Enregistrés dans cet espace</span></div>
-              <button className="primary-button" disabled={!installedItems.length || busy} onClick={() => setShowAddWidget(true)}><Plus size={16} /> Ajouter un widget</button>
+              <div><strong>{widgets.length} widget{widgets.length > 1 ? "s" : ""}</strong><span> · {editingWidgets ? "Mode organisation activé · Glisse les cartes pour les réordonner" : "Enregistrés dans cet espace"}</span></div>
+              <div className="dashboard-toolbar-actions"><button className="secondary-button compact" type="button" onClick={() => setEditingWidgets((value) => !value)}><Settings2 size={14}/>{editingWidgets ? "Terminer" : "Organiser"}</button><button className="primary-button" disabled={!installedItems.length || busy} onClick={() => setShowAddWidget(true)}><Plus size={16} /> Ajouter un widget</button></div>
             </div>
             {widgets.length === 0 ? <div className="dashboard-canvas">
               <div className="canvas-empty-icon"><Layers3 size={27} /></div><h2>Ton dashboard est prêt.</h2><p>Installe d’abord un module, puis ajoute-le ici sous forme de widget. Tu pourras ensuite organiser ton espace.</p>
               <button className="primary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button>
             </div> : <div className="widget-grid">{widgets.map((widget) => {
               const installed = installedItems.find((item) => item.id === widget.installed_module_id);
-              return <article className="widget-card" key={widget.id}>
-                <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}</small></div><button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button></div>
+              return <article className={`widget-card ${editingWidgets ? "widget-editing" : ""} ${draggedWidgetId === widget.id ? "widget-dragging" : ""}`} key={widget.id} draggable={editingWidgets} onDragStart={() => setDraggedWidgetId(widget.id)} onDragEnd={() => setDraggedWidgetId(null)} onDragOver={(event) => { if (editingWidgets) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (editingWidgets) void moveWidget(widget.id); }}>
+                <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}{editingWidgets ? " · Déplacer par glisser-déposer" : ""}</small></div>{editingWidgets && <button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button>}</div>
                 {installed?.slug === "notes"
                   ? <NotesWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
                   : installed?.slug === "tasks"
