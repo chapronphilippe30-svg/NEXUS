@@ -51,6 +51,8 @@ export default function App() {
   const [dashboardName, setDashboardName] = useState("");
   const [dashboardDescription, setDashboardDescription] = useState("");
   const [search, setSearch] = useState("");
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [preferences, setPreferences] = useState<{ density: "comfortable" | "compact"; startup: "overview" | "dashboards" | "modules" }>({ density: "comfortable", startup: "overview" });
   const user: User | null = session?.user ?? null;
 
   useEffect(() => {
@@ -220,6 +222,28 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!supabase || !user) return;
+    let alive = true;
+    supabase.from("user_preferences").select("preferences").eq("user_id", user.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) { setMessage(error.message); return; }
+        if (data?.preferences) setPreferences((current) => ({ ...current, ...(data.preferences as Partial<typeof current>) }));
+      });
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  async function updatePreferences(patch: Partial<typeof preferences>) {
+    if (!supabase || !user) return;
+    const next = { ...preferences, ...patch };
+    setPreferences(next);
+    const { error } = await supabase.from("user_preferences").upsert({
+      user_id: user.id, preferences: next, updated_at: new Date().toISOString(),
+    });
+    if (error) setMessage(error.message);
+  }
+
+  useEffect(() => {
     const client = supabase;
     if (!client || !active) { setMembers([]); setWorkspaceRoles([]); return; }
     let alive = true;
@@ -357,6 +381,16 @@ export default function App() {
     if (error) setMessage(error.message);
   }
 
+  const globalResults = useMemo(() => {
+    const query = globalSearch.trim().toLowerCase();
+    if (!query) return [];
+    return [
+      ...workspaces.filter((item) => item.name.toLowerCase().includes(query)).map((item) => ({ id: item.id, label: item.name, kind: "Espace" })),
+      ...dashboards.filter((item) => item.name.toLowerCase().includes(query)).map((item) => ({ id: item.id, label: item.name, kind: "Dashboard" })),
+      ...modules.filter((item) => (item.name + " " + item.description).toLowerCase().includes(query)).map((item) => ({ id: item.id, label: item.name, kind: "Module" })),
+    ].slice(0, 8);
+  }, [globalSearch, workspaces, dashboards, modules]);
+
   const filteredModules = useMemo(() => modules.filter((item) =>
     (item.name + " " + item.description + " " + item.category).toLowerCase().includes(search.toLowerCase())
   ), [modules, search]);
@@ -428,7 +462,7 @@ export default function App() {
       <section className="main-panel">
         <header className="topbar">
           <div className="breadcrumb">NEXUS <span>/</span> <strong>{title}</strong></div>
-          <div className="top-actions"><span className="sync-state"><i /> Connecté</span><button className="icon-button" title="Notifications"><Bell size={17} /></button><div className="user-avatar small">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div></div>
+          <div className="top-actions"><div className="global-search"><Search size={15}/><input value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} placeholder="Recherche globale…" aria-label="Recherche globale"/>{globalSearch.trim() && <div className="global-search-results">{globalResults.length === 0 ? <p>Aucun résultat</p> : globalResults.map((result) => <button key={result.kind + result.id} type="button" onClick={() => { if (result.kind === "Espace") { const item = workspaces.find((entry) => entry.id === result.id); if (item) setActive(item); setView("overview"); } else if (result.kind === "Dashboard") { const item = dashboards.find((entry) => entry.id === result.id); if (item) { setSelectedDashboard(item); setView("dashboard"); } } else { setView("modules"); setSearch(result.label); } setGlobalSearch(""); }}><span>{result.label}</span><small>{result.kind}</small></button>)}</div>}</div><span className="sync-state"><i /> Connecté</span><button className="icon-button" title="Notifications"><Bell size={17} /></button><div className="user-avatar small">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div></div>
         </header>
         <div className="page-content">
           {message && <div className="notice inline-notice"><span>{message}</span><button onClick={() => setMessage("")}><X size={15} /></button></div>}
@@ -492,7 +526,7 @@ export default function App() {
           {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div>
             <div className="members-layout"><section className="settings-card"><div className="section-heading"><div><h2>Membres de l’espace</h2><p>{members.length} membre{members.length > 1 ? "s" : ""} enregistré{members.length > 1 ? "s" : ""}</p></div></div>{members.length === 0 ? <p className="notes-empty">Aucun membre supplémentaire pour le moment.</p> : members.map((member) => <div className="settings-row member-row" key={member.user_id}><div><strong>{member.user_id === user.id ? "Toi" : "Membre"}</strong><p className="mono">{member.user_id}</p></div><span className="settings-status">{workspaceRoles.find((role) => role.id === member.role_id)?.name ?? "Membre"}</span></div>)}</section>
             <section className="settings-card"><div className="section-heading"><div><h2>Inviter une personne</h2><p>Crée un lien sécurisé à transmettre à la personne invitée.</p></div></div><form className="invite-form" onSubmit={createInvitation}><label>Adresse e-mail<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="nom@exemple.fr" required/></label><label>Rôle<select value={inviteRoleId} onChange={(event) => setInviteRoleId(event.target.value)}>{workspaceRoles.map((role) => <option key={role.id} value={role.id}>{role.name} — {role.description}</option>)}</select></label><button className="primary-button" disabled={busy || !active}>{busy ? "Création…" : "Générer le lien"} <Plus size={15}/></button></form>{inviteLink && <div className="invite-link"><p>Lien prêt à transmettre (valable 7 jours, utilisable une seule fois) :</p><input readOnly value={inviteLink}/><button className="secondary-button compact" type="button" onClick={() => void navigator.clipboard?.writeText(inviteLink)}>Copier le lien</button></div>}</section></div></>}
-          {view === "settings" && <><div className="page-title-row"><div><div className="eyebrow"><Settings2 size={14} /> CONFIGURATION</div><h1>Paramètres</h1><p className="muted">Les informations de ton compte et de ton espace.</p></div></div><div className="settings-card"><div className="settings-row"><div><strong>Compte connecté</strong><p>{user.email}</p></div><span className="settings-status"><Check size={14} /> Authentifié</span></div><div className="settings-row"><div><strong>Espace actif</strong><p>{active?.name ?? "Aucun espace sélectionné"}</p></div><span className="settings-status">{active ? "Disponible" : "—"}</span></div><div className="settings-row"><div><strong>Identifiant utilisateur</strong><p className="mono">{user.id}</p></div><button className="secondary-button compact" onClick={() => void navigator.clipboard?.writeText(user.id)}>Copier</button></div></div></>}
+          {view === "settings" && <><div className="page-title-row"><div><div className="eyebrow"><Settings2 size={14} /> CONFIGURATION</div><h1>Paramètres</h1><p className="muted">Les informations de ton compte et de ton espace.</p></div></div><div className="settings-card"><div className="settings-row"><div><strong>Compte connecté</strong><p>{user.email}</p></div><span className="settings-status"><Check size={14} /> Authentifié</span></div><div className="settings-row"><div><strong>Espace actif</strong><p>{active?.name ?? "Aucun espace sélectionné"}</p></div><span className="settings-status">{active ? "Disponible" : "—"}</span></div><div className="settings-row"><div><strong>Densité de l’interface</strong><p>Choisis l’espacement des cartes et des listes.</p></div><select value={preferences.density} onChange={(event) => void updatePreferences({ density: event.target.value as typeof preferences.density })}><option value="comfortable">Confortable</option><option value="compact">Compacte</option></select></div><div className="settings-row"><div><strong>Page de démarrage</strong><p>La section ouverte à ta connexion.</p></div><select value={preferences.startup} onChange={(event) => void updatePreferences({ startup: event.target.value as typeof preferences.startup })}><option value="overview">Vue d’ensemble</option><option value="dashboards">Dashboards</option><option value="modules">Modules</option></select></div><div className="settings-row"><div><strong>Identifiant utilisateur</strong><p className="mono">{user.id}</p></div><button className="secondary-button compact" onClick={() => void navigator.clipboard?.writeText(user.id)}>Copier</button></div></div></>}
         </div>
       </section>
 
