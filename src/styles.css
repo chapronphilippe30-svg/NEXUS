@@ -106,3 +106,29 @@
 .note-item p{margin:5px 0;color:#a0a5b2;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .note-item small{color:#687184;font-size:8px}
 .notes-empty{margin:0;padding:13px;border:1px dashed #353344;border-radius:8px;color:#858c9c;text-align:center;font-size:10px}
+
+
+/* Native Tasks module */
+.tasks-widget{display:grid;gap:12px;margin-top:15px}
+.tasks-summary{display:flex;align-items:center;gap:13px;flex-wrap:wrap;color:#9299a9;font-size:9px}
+.tasks-summary strong{color:#e8e4f2;font:600 16px 'Space Grotesk'}
+.tasks-summary .install-button{margin-left:auto}
+.task-compose{display:grid;gap:9px;padding:12px;border:1px solid #39334e;border-radius:9px;background:#14131e}
+.task-compose input,.task-compose textarea,.task-compose select{width:100%;padding:9px 10px;border:1px solid #303747;border-radius:7px;background:#10141d;color:#eef0f6;font:inherit;font-size:10px;outline:none}
+.task-compose input:focus,.task-compose textarea:focus,.task-compose select:focus{border-color:#8068c5}
+.task-form-row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.task-form-row label{display:grid;gap:5px;color:#9299a9;font-size:9px}
+.task-compose>.install-button{justify-self:end}
+.task-list{display:grid;gap:7px;max-height:340px;overflow:auto}
+.task-item{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid #292e3b;border-radius:8px;background:#121620}
+.task-check{display:grid;place-items:center;flex:0 0 20px;width:20px;height:20px;margin-top:1px;border:1px solid #65548f;border-radius:6px;background:#1a1725;color:#bba7ff}
+.task-copy{min-width:0;flex:1}
+.task-copy>strong{color:#e8e4f2;font-size:10px}
+.task-copy>p{margin:4px 0;color:#969dac;font-size:9px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.task-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;color:#737d90;font-size:8px}
+.task-priority{padding:3px 6px;border-radius:5px;background:#242a35}
+.priority-high{background:#39232b;color:#ff9eaa}
+.priority-low{background:#1e2d2b;color:#8dd9bc}
+.task-item.is-done{opacity:.62}
+.task-item.is-done .task-copy>strong{text-decoration:line-through;color:#9da3b0}
+@media(max-width:560px){.task-form-row{grid-template-columns:1fr}}
