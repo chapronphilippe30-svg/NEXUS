@@ -173,16 +173,16 @@ export default function App() {
     if (authError || !authData.user) {
       setBusy(false); setMessage("Ta session a expiré. Reconnecte-toi avant de créer un dashboard."); return;
     }
-    const { data, error } = await supabase.from("dashboards").insert({
-      workspace_id: active.id,
-      name: dashboardName.trim(),
-      description: dashboardDescription.trim(),
-      created_by: authData.user.id,
-      is_home: dashboards.length === 0,
-    }).select("id,workspace_id,name,description,icon,is_home,created_at").single();
+    const { data, error } = await supabase.rpc("create_dashboard", {
+      p_workspace_id: active.id,
+      p_name: dashboardName.trim(),
+      p_description: dashboardDescription.trim(),
+      p_is_home: dashboards.length === 0,
+    });
     setBusy(false);
     if (error) { setMessage(error.message); return; }
-    const created = data as Dashboard;
+    const created = (Array.isArray(data) ? data[0] : data) as Dashboard | null;
+    if (!created) { setMessage("Supabase n'a pas retourné le dashboard créé."); return; }
     setDashboards((items) => [...items, created]);
     setSelectedDashboard(created); setDashboardName(""); setDashboardDescription("");
     setShowCreateDashboard(false); setView("dashboard");
