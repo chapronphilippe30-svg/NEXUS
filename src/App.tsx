@@ -253,6 +253,17 @@ export default function App() {
     setWidgets((items) => items.filter((item) => item.id !== widgetId));
   }
 
+  async function toggleWidgetSize(widget: Widget) {
+    if (!supabase) return;
+    const nextWidth = Number(widget.layout.w ?? 6) >= 12 ? 6 : 12;
+    const nextLayout = { ...widget.layout, w: nextWidth, h: 2 };
+    setBusy(true); setMessage("");
+    const { error } = await supabase.from("dashboard_widgets").update({ layout: nextLayout }).eq("id", widget.id);
+    setBusy(false);
+    if (error) { setMessage("Impossible de modifier la taille : " + error.message); return; }
+    setWidgets((items) => items.map((item) => item.id === widget.id ? { ...item, layout: nextLayout } : item));
+  }
+
   async function moveWidget(targetId: string) {
     if (!supabase || !draggedWidgetId || draggedWidgetId === targetId) return;
     const reordered = [...widgets];
@@ -392,8 +403,8 @@ export default function App() {
               <button className="primary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button>
             </div> : <div className="widget-grid">{widgets.map((widget) => {
               const installed = installedItems.find((item) => item.id === widget.installed_module_id);
-              return <article className={`widget-card ${editingWidgets ? "widget-editing" : ""} ${draggedWidgetId === widget.id ? "widget-dragging" : ""}`} key={widget.id} draggable={editingWidgets} onDragStart={() => setDraggedWidgetId(widget.id)} onDragEnd={() => setDraggedWidgetId(null)} onDragOver={(event) => { if (editingWidgets) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (editingWidgets) void moveWidget(widget.id); }}>
-                <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}{editingWidgets ? " · Déplacer par glisser-déposer" : ""}</small></div>{editingWidgets && <button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button>}</div>
+              return <article className={`widget-card ${Number(widget.layout.w ?? 6) >= 12 ? "widget-wide" : ""} ${editingWidgets ? "widget-editing" : ""} ${draggedWidgetId === widget.id ? "widget-dragging" : ""}`} key={widget.id} draggable={editingWidgets} onDragStart={() => setDraggedWidgetId(widget.id)} onDragEnd={() => setDraggedWidgetId(null)} onDragOver={(event) => { if (editingWidgets) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (editingWidgets) void moveWidget(widget.id); }}>
+                <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}{editingWidgets ? " · Déplacer par glisser-déposer" : ""}</small></div>{editingWidgets && <><button className="icon-button" type="button" title={Number(widget.layout.w ?? 6) >= 12 ? "Réduire la largeur" : "Élargir le widget"} disabled={busy} onClick={() => void toggleWidgetSize(widget)}>{Number(widget.layout.w ?? 6) >= 12 ? "½" : "↔"}</button><button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button></>}</div>
                 {installed?.slug === "notes"
                   ? <NotesWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
                   : installed?.slug === "tasks"
