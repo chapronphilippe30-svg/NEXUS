@@ -1,9 +1,16 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { Activity, ArrowRight, Bell, Blocks, Check, ChevronDown, CircleHelp, Command, Compass, LayoutDashboard, LockKeyhole, LogOut, Plus, Settings2, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import {
+  Activity, ArrowLeft, ArrowRight, Bell, Blocks, Check, ChevronDown, CircleHelp,
+  Command, Compass, FolderKanban, LayoutDashboard, LockKeyhole, LogOut, Plus,
+  Search, Settings2, ShieldCheck, Sparkles, Users, X, Grid2X2, Layers3,
+} from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 type Workspace = { id: string; name: string; description: string; created_at: string };
+type Dashboard = { id: string; workspace_id: string; name: string; description: string; icon: string; is_home: boolean; created_at: string };
+type ModuleItem = { id: string; slug: string; name: string; description: string; category: string; icon: string; is_native: boolean };
+type View = "overview" | "dashboards" | "dashboard" | "modules" | "members" | "settings";
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -16,20 +23,30 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [active, setActive] = useState<Workspace | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
+  const [modules, setModules] = useState<ModuleItem[]>([]);
+  const [selectedDashboard, setSelectedDashboard] = useState<Dashboard | null>(null);
+  const [view, setView] = useState<View>("overview");
+  const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
+  const [showCreateDashboard, setShowCreateDashboard] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [description, setDescription] = useState("");
+  const [dashboardName, setDashboardName] = useState("");
+  const [dashboardDescription, setDashboardDescription] = useState("");
+  const [search, setSearch] = useState("");
   const user: User | null = session?.user ?? null;
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
+    let alive = true;
     supabase.auth.getSession().then(({ data, error }) => {
+      if (!alive) return;
       if (error) setMessage(error.message);
       setSession(data.session);
       setLoading(false);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => subscription.unsubscribe();
+    return () => { alive = false; subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -45,6 +62,37 @@ export default function App() {
       setActive((current) => items.find((item) => item.id === current?.id) ?? items[0] ?? null);
     };
     void load();
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !active) { setDashboards([]); setSelectedDashboard(null); return; }
+    let alive = true;
+    const load = async () => {
+      const { data, error } = await client.from("dashboards")
+        .select("id,workspace_id,name,description,icon,is_home,created_at")
+        .eq("workspace_id", active.id).is("deleted_at", null).order("is_home", { ascending: false }).order("created_at");
+      if (!alive) return;
+      if (error) { setMessage(error.message); return; }
+      const items = (data ?? []) as Dashboard[];
+      setDashboards(items);
+      setSelectedDashboard((current) => items.find((item) => item.id === current?.id) ?? null);
+    };
+    void load();
+    return () => { alive = false; };
+  }, [active?.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !user) { setModules([]); return; }
+    let alive = true;
+    client.from("modules").select("id,slug,name,description,category,icon,is_native").order("category").order("name")
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) setMessage(error.message);
+        else setModules((data ?? []) as ModuleItem[]);
+      });
     return () => { alive = false; };
   }, [user?.id]);
 
@@ -64,11 +112,10 @@ export default function App() {
     event.preventDefault();
     if (!supabase || !user || !workspaceName.trim()) return;
     setBusy(true); setMessage("");
-    // Vérifie la session auprès de Supabase Auth avant toute écriture.
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) {
       setBusy(false);
-      setMessage("Ta session n'est plus valide. Déconnecte-toi puis reconnecte-toi avant de créer un espace.");
+      setMessage("Ta session n'est plus valide. Déconnecte-toi puis reconnecte-toi.");
       return;
     }
     const { data, error } = await supabase.from("workspaces").insert({
@@ -78,7 +125,30 @@ export default function App() {
     if (error) { setMessage(error.message); return; }
     const created = data as Workspace;
     setWorkspaces((items) => [...items, created]);
-    setActive(created); setWorkspaceName(""); setDescription(""); setShowCreate(false);
+    setActive(created); setWorkspaceName(""); setDescription(""); setShowCreateWorkspace(false); setView("overview");
+  }
+
+  async function createDashboard(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !user || !active || !dashboardName.trim()) return;
+    setBusy(true); setMessage("");
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user) {
+      setBusy(false); setMessage("Ta session a expiré. Reconnecte-toi avant de créer un dashboard."); return;
+    }
+    const { data, error } = await supabase.from("dashboards").insert({
+      workspace_id: active.id,
+      name: dashboardName.trim(),
+      description: dashboardDescription.trim(),
+      created_by: authData.user.id,
+      is_home: dashboards.length === 0,
+    }).select("id,workspace_id,name,description,icon,is_home,created_at").single();
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const created = data as Dashboard;
+    setDashboards((items) => [...items, created]);
+    setSelectedDashboard(created); setDashboardName(""); setDashboardDescription("");
+    setShowCreateDashboard(false); setView("dashboard");
   }
 
   async function signOut() {
@@ -87,9 +157,12 @@ export default function App() {
     if (error) setMessage(error.message);
   }
 
+  const filteredModules = useMemo(() => modules.filter((item) =>
+    (item.name + " " + item.description + " " + item.category).toLowerCase().includes(search.toLowerCase())
+  ), [modules, search]);
+
   if (loading) return <main className="loading-screen"><div className="brand-mark"><Command /></div><span>Initialisation de NEXUS…</span></main>;
   if (!isSupabaseConfigured) return <SetupScreen />;
-
   if (!user) return (
     <main className="auth-screen">
       <div className="auth-ambient" />
@@ -122,6 +195,10 @@ export default function App() {
     </main>
   );
 
+  const title = view === "dashboard" ? selectedDashboard?.name ?? "Dashboard" :
+    view === "dashboards" ? "Dashboards" : view === "modules" ? "Catalogue des modules" :
+    view === "members" ? "Membres" : view === "settings" ? "Paramètres" : "Vue d’ensemble";
+
   return (
     <main className="app-shell">
       <aside className="sidebar">
@@ -129,36 +206,91 @@ export default function App() {
         <div className="workspace-picker">
           <div className="workspace-avatar">{(active?.name ?? "N").slice(0, 1).toUpperCase()}</div>
           <div className="workspace-label"><strong>{active?.name ?? "Aucun espace"}</strong><small>ESPACE DE TRAVAIL</small></div><ChevronDown size={15} />
-          {workspaces.length > 1 && <select aria-label="Changer d’espace" value={active?.id ?? ""} onChange={(e) => setActive(workspaces.find((w) => w.id === e.target.value) ?? null)}>{workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}
+          <select aria-label="Changer d’espace" value={active?.id ?? ""} onChange={(e) => { setActive(workspaces.find((w) => w.id === e.target.value) ?? null); setView("overview"); }} disabled={!workspaces.length}>
+            {!workspaces.length && <option value="">Aucun espace</option>}
+            {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
         </div>
-        <div className="nav-caption">ESPACE</div>
+        <div className="nav-caption">ESPACE DE TRAVAIL</div>
         <nav className="side-nav">
-          <a className="active" href="#overview"><LayoutDashboard /> Vue d’ensemble</a>
-          <a href="#modules"><Blocks /> Modules <small>BIENTÔT</small></a>
-          <a href="#activity"><Activity /> Activité</a><a href="#members"><Users /> Membres</a>
+          <button className={view === "overview" ? "active" : ""} onClick={() => setView("overview")}><Compass /> Vue d’ensemble</button>
+          <button className={view === "dashboards" || view === "dashboard" ? "active" : ""} onClick={() => setView("dashboards")}><LayoutDashboard /> Dashboards <span className="nav-count">{dashboards.length}</span></button>
+          <button className={view === "modules" ? "active" : ""} onClick={() => setView("modules")}><Blocks /> Modules</button>
+          <button className={view === "members" ? "active" : ""} onClick={() => setView("members")}><Users /> Membres</button>
         </nav>
         <div className="sidebar-bottom">
-          <a href="#settings"><Settings2 /> Paramètres</a><a href="#help"><CircleHelp /> Centre d’aide</a>
-          <div className="profile-card"><div className="user-avatar">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div><div className="profile-meta"><strong>{user.user_metadata?.display_name || user.email}</strong><small>Compte NEXUS</small></div><button className="icon-button" onClick={signOut} title="Se déconnecter"><LogOut size={16} /></button></div>
+          <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}><Settings2 /> Paramètres</button>
+          <a href="mailto:support@nexus.local"><CircleHelp /> Centre d’aide</a>
+          <div className="profile-card"><div className="user-avatar">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div><div className="profile-meta"><strong>{user.user_metadata?.display_name || user.email}</strong><small>COMPTE NEXUS</small></div><button className="icon-button" onClick={signOut} title="Se déconnecter"><LogOut size={16} /></button></div>
         </div>
       </aside>
+
       <section className="main-panel">
-        <header className="topbar"><div className="breadcrumb">Mon espace <span>/</span> <strong>Vue d’ensemble</strong></div><div className="top-actions"><span className="sync-state"><i /> Synchronisé</span><button className="icon-button" title="Notifications"><Bell size={17} /></button><div className="user-avatar small">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div></div></header>
-        <div className="page-content" id="overview">
-          <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14} /> TON COCKPIT NUMÉRIQUE</div><h1>Bonjour{user.user_metadata?.display_name ? ", " + user.user_metadata.display_name : ""}.</h1><p className="muted">Prêt à reprendre là où tu en étais ?</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17} /> Nouvel espace</button></div>
+        <header className="topbar">
+          <div className="breadcrumb">NEXUS <span>/</span> <strong>{title}</strong></div>
+          <div className="top-actions"><span className="sync-state"><i /> Connecté</span><button className="icon-button" title="Notifications"><Bell size={17} /></button><div className="user-avatar small">{(user.email ?? "N").slice(0, 1).toUpperCase()}</div></div>
+        </header>
+        <div className="page-content">
           {message && <div className="notice inline-notice"><span>{message}</span><button onClick={() => setMessage("")}><X size={15} /></button></div>}
-          <div className="section-heading"><div><h2>Mes espaces de travail</h2><p>Un environnement dédié pour chaque partie de ton univers.</p></div><span className="count-pill">{workspaces.length} ESPACE{workspaces.length > 1 ? "S" : ""}</span></div>
-          {workspaces.length === 0 ? (
-            <div className="empty-state"><div className="empty-icon"><Compass size={25} /></div><h3>Ton espace commence ici.</h3><p>Crée ton premier espace de travail pour organiser tes dashboards et tes modules.</p><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17} /> Créer mon premier espace</button></div>
-          ) : (
-            <div className="workspace-grid">{workspaces.map((w, index) => <button className={"workspace-card " + (active?.id === w.id ? "selected" : "")} key={w.id} onClick={() => setActive(w)}><div className="workspace-card-top"><div className={"workspace-tile tone-" + (index % 4)}>{w.name.slice(0, 1).toUpperCase()}</div>{active?.id === w.id && <span className="selected-check"><Check size={13} /></span>}</div><h3>{w.name}</h3><p>{w.description || "Aucune description pour le moment."}</p><div className="workspace-card-footer"><span><LayoutDashboard size={14} /> Dashboard à configurer</span><ArrowRight size={16} /></div></button>)}</div>
-          )}
-          <div className="next-step"><div className="next-icon"><Sparkles size={19} /></div><div><strong>La suite se construit ici.</strong><p>La base de données et les règles de permissions sont en place. La prochaine étape : donner vie aux dashboards et aux premiers modules.</p></div><span className="phase-tag">PHASE 1 · FONDATIONS</span></div>
+
+          {view === "overview" && <>
+            <div className="welcome-row">
+              <div><div className="eyebrow"><Sparkles size={14} /> TON COCKPIT NUMÉRIQUE</div><h1>Bonjour{user.user_metadata?.display_name ? ", " + user.user_metadata.display_name : ""}.</h1><p className="muted">Voici ce qui se passe dans ton univers NEXUS.</p></div>
+              <button className="primary-button" onClick={() => setShowCreateWorkspace(true)}><Plus size={17} /> Nouvel espace</button>
+            </div>
+            <div className="overview-stats">
+              <StatCard icon={<FolderKanban />} label="Espaces de travail" value={workspaces.length.toString()} detail="Tes environnements" />
+              <StatCard icon={<LayoutDashboard />} label="Dashboards" value={dashboards.length.toString()} detail={active ? "Dans l’espace sélectionné" : "Aucun espace sélectionné"} />
+              <StatCard icon={<Blocks />} label="Modules disponibles" value={modules.length.toString()} detail="Dans le catalogue NEXUS" />
+            </div>
+            <div className="section-heading"><div><h2>Mes espaces de travail</h2><p>Un environnement dédié pour chaque partie de ton univers.</p></div><span className="count-pill">{workspaces.length} ESPACE{workspaces.length > 1 ? "S" : ""}</span></div>
+            {workspaces.length === 0 ? <div className="empty-state"><div className="empty-icon"><Compass size={25} /></div><h3>Ton espace commence ici.</h3><p>Crée ton premier espace pour commencer à construire tes dashboards et installer tes modules.</p><button className="primary-button" onClick={() => setShowCreateWorkspace(true)}><Plus size={17} /> Créer mon premier espace</button></div> :
+              <div className="workspace-grid">{workspaces.map((w, index) => <button className={"workspace-card " + (active?.id === w.id ? "selected" : "")} key={w.id} onClick={() => { setActive(w); setView("dashboards"); }}><div className="workspace-card-top"><div className={"workspace-tile tone-" + (index % 4)}>{w.name.slice(0, 1).toUpperCase()}</div>{active?.id === w.id && <span className="selected-check"><Check size={13} /></span>}</div><h3>{w.name}</h3><p>{w.description || "Aucune description pour le moment."}</p><div className="workspace-card-footer"><span><LayoutDashboard size={14} /> Ouvrir cet espace</span><ArrowRight size={16} /></div></button>)}</div>}
+            <div className="next-step"><div className="next-icon"><Sparkles size={19} /></div><div><strong>Ton espace de contrôle est prêt à évoluer.</strong><p>Crée tes dashboards, explore le catalogue de modules et organise ton environnement depuis une seule interface.</p></div><span className="phase-tag">NEXUS · 0.2</span></div>
+          </>}
+
+          {view === "dashboards" && <>
+            <div className="page-title-row"><div><div className="eyebrow"><Grid2X2 size={14} /> ORGANISATION VISUELLE</div><h1>Dashboards</h1><p className="muted">{active ? "Les tableaux de bord de " + active.name : "Sélectionne un espace de travail."}</p></div><button className="primary-button" disabled={!active} onClick={() => setShowCreateDashboard(true)}><Plus size={17} /> Nouveau dashboard</button></div>
+            {!active ? <EmptyPanel title="Aucun espace sélectionné" detail="Crée ou sélectionne un espace de travail pour y ajouter des dashboards." /> :
+              dashboards.length === 0 ? <EmptyPanel title="Ton premier dashboard t’attend." detail="Crée un tableau de bord pour commencer à organiser tes informations et tes futurs modules." action="Créer mon premier dashboard" onAction={() => setShowCreateDashboard(true)} /> :
+              <div className="dashboard-grid">{dashboards.map((d) => <button className="dashboard-card" key={d.id} onClick={() => { setSelectedDashboard(d); setView("dashboard"); }}><div className="dashboard-card-icon"><LayoutDashboard /></div><div className="dashboard-card-content"><div className="dashboard-card-heading"><h3>{d.name}</h3>{d.is_home && <span className="home-tag">PRINCIPAL</span>}</div><p>{d.description || "Aucune description"}</p><small>Créé le {new Date(d.created_at).toLocaleDateString("fr-FR")}</small></div><ArrowRight className="dashboard-arrow" size={18} /></button>)}</div>}
+          </>}
+
+          {view === "dashboard" && selectedDashboard && <>
+            <button className="back-link" onClick={() => setView("dashboards")}><ArrowLeft size={15} /> Tous les dashboards</button>
+            <div className="page-title-row dashboard-title-row"><div><div className="eyebrow"><LayoutDashboard size={14} /> TABLEAU DE BORD</div><h1>{selectedDashboard.name}</h1><p className="muted">{selectedDashboard.description || "Personnalise cet espace avec tes modules et widgets."}</p></div><button className="secondary-button" onClick={() => setView("modules")}><Blocks size={16} /> Explorer les modules</button></div>
+            <div className="dashboard-canvas">
+              <div className="canvas-empty-icon"><Layers3 size={27} /></div><h2>Un espace à construire.</h2><p>Ce dashboard est créé et enregistré dans ton espace de travail. La prochaine étape sera d’y ajouter des widgets interactifs.</p>
+              <button className="primary-button" onClick={() => setView("modules")}><Plus size={16} /> Découvrir les modules</button>
+            </div>
+            <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
+          </>}
+
+          {view === "modules" && <>
+            <div className="page-title-row"><div><div className="eyebrow"><Blocks size={14} /> EXTENSIONS NATIVES</div><h1>Catalogue des modules</h1><p className="muted">Les briques fonctionnelles qui feront évoluer tes espaces.</p></div></div>
+            <div className="catalog-toolbar"><div className="search-field"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un module…" /></div><span className="count-pill">{filteredModules.length} MODULE{filteredModules.length > 1 ? "S" : ""}</span></div>
+            {filteredModules.length === 0 ? <EmptyPanel title="Aucun module trouvé" detail="Essaie un autre terme de recherche." /> :
+              <div className="module-grid">{filteredModules.map((m) => <article className="module-card" key={m.id}><div className="module-icon"><Blocks size={20} /></div><div className="module-card-top"><span className="module-category">{m.category}</span>{m.is_native && <span className="native-tag">NATIF</span>}</div><h3>{m.name}</h3><p>{m.description}</p><div className="module-card-footer"><span>Catalogue NEXUS</span><span className="coming-tag">INSTALLATION À VENIR</span></div></article>)}</div>}
+          </>}
+
+          {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div><EmptyPanel title="Gestion des membres en préparation" detail="Les rôles, invitations et permissions fines seront activés dans cette section." /></>}
+          {view === "settings" && <><div className="page-title-row"><div><div className="eyebrow"><Settings2 size={14} /> CONFIGURATION</div><h1>Paramètres</h1><p className="muted">Les informations de ton compte et de ton espace.</p></div></div><div className="settings-card"><div className="settings-row"><div><strong>Compte connecté</strong><p>{user.email}</p></div><span className="settings-status"><Check size={14} /> Authentifié</span></div><div className="settings-row"><div><strong>Espace actif</strong><p>{active?.name ?? "Aucun espace sélectionné"}</p></div><span className="settings-status">{active ? "Disponible" : "—"}</span></div><div className="settings-row"><div><strong>Identifiant utilisateur</strong><p className="mono">{user.id}</p></div><button className="secondary-button compact" onClick={() => void navigator.clipboard?.writeText(user.id)}>Copier</button></div></div></>}
         </div>
       </section>
-      {showCreate && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreate(false); }}><form className="modal" onSubmit={createWorkspace}><div className="modal-head"><div><div className="card-kicker">NOUVEL ENVIRONNEMENT</div><h2>Créer un espace</h2></div><button type="button" className="icon-button" onClick={() => setShowCreate(false)}><X size={18} /></button></div><label>Nom de l’espace<input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Ex. Projets personnels" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="À quoi servira cet espace ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Annuler</button><button className="primary-button" disabled={busy || !workspaceName.trim()}>{busy ? "Création…" : "Créer l’espace"} <ArrowRight size={16} /></button></div></form></div>}
+
+      {showCreateWorkspace && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateWorkspace(false); }}><form className="modal" onSubmit={createWorkspace}><div className="modal-head"><div><div className="card-kicker">NOUVEL ENVIRONNEMENT</div><h2>Créer un espace</h2></div><button type="button" className="icon-button" onClick={() => setShowCreateWorkspace(false)}><X size={18} /></button></div><label>Nom de l’espace<input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Ex. Projets personnels" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="À quoi servira cet espace ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreateWorkspace(false)}>Annuler</button><button className="primary-button" disabled={busy || !workspaceName.trim()}>{busy ? "Création…" : "Créer l’espace"} <ArrowRight size={16} /></button></div></form></div>}
+
+      {showCreateDashboard && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateDashboard(false); }}><form className="modal" onSubmit={createDashboard}><div className="modal-head"><div><div className="card-kicker">NOUVEAU TABLEAU DE BORD</div><h2>Créer un dashboard</h2></div><button type="button" className="icon-button" onClick={() => setShowCreateDashboard(false)}><X size={18} /></button></div><label>Nom du dashboard<input autoFocus value={dashboardName} onChange={(e) => setDashboardName(e.target.value)} placeholder="Ex. Vue générale" maxLength={100} required /></label><label>Description <span className="optional">OPTIONNEL</span><textarea value={dashboardDescription} onChange={(e) => setDashboardDescription(e.target.value)} placeholder="À quoi servira ce dashboard ?" rows={3} /></label>{message && <div className="notice">{message}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreateDashboard(false)}>Annuler</button><button className="primary-button" disabled={busy || !dashboardName.trim()}>{busy ? "Création…" : "Créer le dashboard"} <ArrowRight size={16} /></button></div></form></div>}
     </main>
   );
+}
+
+function StatCard({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: string; detail: string }) {
+  return <article className="stat-card"><div className="stat-icon">{icon}</div><div className="stat-label">{label}</div><div className="stat-value">{value}</div><div className="stat-detail">{detail}</div></article>;
+}
+
+function EmptyPanel({ title, detail, action, onAction }: { title: string; detail: string; action?: string; onAction?: () => void }) {
+  return <div className="empty-state"><div className="empty-icon"><Compass size={25} /></div><h3>{title}</h3><p>{detail}</p>{action && onAction && <button className="primary-button" onClick={onAction}><Plus size={16} /> {action}</button>}</div>;
 }
 
 function Brand() {
