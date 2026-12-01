@@ -9,6 +9,8 @@ import {
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 type Workspace = { id: string; name: string; description: string; created_at: string };
+type WorkspaceMember = { workspace_id: string; user_id: string; role_id: string | null; joined_at: string };
+type WorkspaceRole = { id: string; name: string; description: string };
 type Dashboard = { id: string; workspace_id: string; name: string; description: string; icon: string; is_home: boolean; created_at: string };
 type ModuleItem = { id: string; slug: string; name: string; description: string; category: string; icon: string; is_native: boolean };
 type InstalledItem = { id: string; module_version_id: string; display_name: string | null; module_id: string; module_name: string; slug: string };
@@ -31,6 +33,11 @@ export default function App() {
   const [installedSlugs, setInstalledSlugs] = useState<string[]>([]);
   const [installedItems, setInstalledItems] = useState<InstalledItem[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [workspaceRoles, setWorkspaceRoles] = useState<WorkspaceRole[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRoleId, setInviteRoleId] = useState("");
+  const [inviteLink, setInviteLink] = useState("");
   const [showAddWidget, setShowAddWidget] = useState(false);
   const [widgetModuleId, setWidgetModuleId] = useState("");
   const [editingWidgets, setEditingWidgets] = useState(false);
@@ -210,6 +217,64 @@ export default function App() {
     setBusy(false);
     if (error) { setMessage(error.message); return; }
     setInstalledSlugs((items) => [...items, item.slug]);
+  }
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !active) { setMembers([]); setWorkspaceRoles([]); return; }
+    let alive = true;
+    Promise.all([
+      client.from("workspace_members").select("workspace_id,user_id,role_id,joined_at").eq("workspace_id", active.id),
+      client.from("roles").select("id,name,description").eq("workspace_id", active.id).order("name"),
+    ]).then(([memberResult, roleResult]) => {
+      if (!alive) return;
+      if (memberResult.error) setMessage(memberResult.error.message);
+      else setMembers((memberResult.data ?? []) as WorkspaceMember[]);
+      if (roleResult.error) setMessage(roleResult.error.message);
+      else {
+        const roles = (roleResult.data ?? []) as WorkspaceRole[];
+        setWorkspaceRoles(roles);
+        setInviteRoleId((current) => current || roles.find((role) => role.name === "Membre")?.id || "");
+      }
+    });
+    return () => { alive = false; };
+  }, [active?.id]);
+
+  useEffect(() => {
+    if (!supabase || !user) return;
+    const token = new URLSearchParams(window.location.search).get("invite");
+    if (!token) return;
+    let alive = true;
+    supabase.rpc("accept_workspace_invitation", { p_token: token }).then(async ({ data, error }) => {
+      if (!alive) return;
+      if (error) { setMessage(error.message); return; }
+      window.history.replaceState({}, "", window.location.pathname);
+      const { data: workspacesData, error: workspaceError } = await supabase!.from("workspaces")
+        .select("id,name,description,created_at").is("deleted_at", null).order("created_at");
+      if (workspaceError) { setMessage(workspaceError.message); return; }
+      const items = (workspacesData ?? []) as Workspace[];
+      setWorkspaces(items);
+      const joined = items.find((item) => item.id === data);
+      if (joined) setActive(joined);
+      setView("overview");
+      setMessage("Invitation acceptée. Bienvenue dans l’espace de travail !");
+    });
+    return () => { alive = false; };
+  }, [user?.id]);
+
+  async function createInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !active || !inviteEmail.trim()) return;
+    setBusy(true); setMessage(""); setInviteLink("");
+    const { data, error } = await supabase.rpc("create_workspace_invitation", {
+      p_workspace_id: active.id, p_email: inviteEmail.trim(), p_role_id: inviteRoleId || null,
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const link = new URL(import.meta.env.BASE_URL, window.location.origin);
+    link.searchParams.set("invite", data as string);
+    setInviteLink(link.toString());
+    setInviteEmail("");
   }
 
   useEffect(() => {
@@ -424,7 +489,9 @@ export default function App() {
               <div className="module-grid">{filteredModules.map((m) => <article className="module-card" key={m.id}><div className="module-icon"><Blocks size={20} /></div><div className="module-card-top"><span className="module-category">{m.category}</span>{m.is_native && <span className="native-tag">NATIF</span>}</div><h3>{m.name}</h3><p>{m.description}</p><div className="module-card-footer"><span>Catalogue NEXUS</span>{installedSlugs.includes(m.slug) ? <span className="installed-tag"><Check size={11} /> INSTALLÉ</span> : <button className="install-button" disabled={!active || busy} onClick={() => void installModule(m)}>{busy ? "…" : "Installer"} <Plus size={12} /></button>}</div></article>)}</div>}
           </>}
 
-          {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div><EmptyPanel title="Gestion des membres en préparation" detail="Les rôles, invitations et permissions fines seront activés dans cette section." /></>}
+          {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div>
+            <div className="members-layout"><section className="settings-card"><div className="section-heading"><div><h2>Membres de l’espace</h2><p>{members.length} membre{members.length > 1 ? "s" : ""} enregistré{members.length > 1 ? "s" : ""}</p></div></div>{members.length === 0 ? <p className="notes-empty">Aucun membre supplémentaire pour le moment.</p> : members.map((member) => <div className="settings-row member-row" key={member.user_id}><div><strong>{member.user_id === user.id ? "Toi" : "Membre"}</strong><p className="mono">{member.user_id}</p></div><span className="settings-status">{workspaceRoles.find((role) => role.id === member.role_id)?.name ?? "Membre"}</span></div>)}</section>
+            <section className="settings-card"><div className="section-heading"><div><h2>Inviter une personne</h2><p>Crée un lien sécurisé à transmettre à la personne invitée.</p></div></div><form className="invite-form" onSubmit={createInvitation}><label>Adresse e-mail<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="nom@exemple.fr" required/></label><label>Rôle<select value={inviteRoleId} onChange={(event) => setInviteRoleId(event.target.value)}>{workspaceRoles.map((role) => <option key={role.id} value={role.id}>{role.name} — {role.description}</option>)}</select></label><button className="primary-button" disabled={busy || !active}>{busy ? "Création…" : "Générer le lien"} <Plus size={15}/></button></form>{inviteLink && <div className="invite-link"><p>Lien prêt à transmettre (valable 7 jours, utilisable une seule fois) :</p><input readOnly value={inviteLink}/><button className="secondary-button compact" type="button" onClick={() => void navigator.clipboard?.writeText(inviteLink)}>Copier le lien</button></div>}</section></div></>}
           {view === "settings" && <><div className="page-title-row"><div><div className="eyebrow"><Settings2 size={14} /> CONFIGURATION</div><h1>Paramètres</h1><p className="muted">Les informations de ton compte et de ton espace.</p></div></div><div className="settings-card"><div className="settings-row"><div><strong>Compte connecté</strong><p>{user.email}</p></div><span className="settings-status"><Check size={14} /> Authentifié</span></div><div className="settings-row"><div><strong>Espace actif</strong><p>{active?.name ?? "Aucun espace sélectionné"}</p></div><span className="settings-status">{active ? "Disponible" : "—"}</span></div><div className="settings-row"><div><strong>Identifiant utilisateur</strong><p className="mono">{user.id}</p></div><button className="secondary-button compact" onClick={() => void navigator.clipboard?.writeText(user.id)}>Copier</button></div></div></>}
         </div>
       </section>
