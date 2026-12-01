@@ -372,7 +372,9 @@ export default function App() {
                 <div className="widget-card-head"><div className="module-icon"><Blocks size={18}/></div><div className="widget-card-title"><strong>{String(widget.config.title ?? installed?.display_name ?? installed?.module_name ?? "Module")}</strong><small>{installed?.module_name ?? "Module installé"}</small></div><button className="icon-button danger-icon" title="Retirer du dashboard" disabled={busy} onClick={() => void removeWidget(widget.id)}><Trash2 size={16}/></button></div>
                 {installed?.slug === "notes"
                   ? <NotesWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
-                  : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
+                  : installed?.slug === "tasks"
+                    ? <TasksWidget installedModuleId={widget.installed_module_id} workspaceId={active!.id} userId={user.id}/>
+                    : <div className="widget-placeholder"><Layers3 size={20}/><span>Widget connecté · Interface métier à venir</span></div>}
               </article>;
             })}</div>}
             <div className="dashboard-meta"><span>VERSION {selectedDashboard ? "1" : "—"}</span><span>ENREGISTRÉ DANS SUPABASE</span></div>
@@ -452,6 +454,83 @@ function NotesWidget({ installedModuleId, workspaceId, userId }: { installedModu
     <div className="notes-list">{notes.length === 0 ? <p className="notes-empty">Aucune note pour le moment.</p> : notes.map((note) => <article className="note-item" key={note.id}>
       <div><strong>{note.data.title || "Sans titre"}</strong><p>{note.data.content}</p><small>{new Date(note.created_at).toLocaleString("fr-FR")}</small></div>
       <button className="icon-button danger-icon" title="Supprimer la note" disabled={busy} onClick={() => void deleteNote(note.id)}><Trash2 size={14}/></button>
+    </article>)}</div>
+  </div>;
+}
+
+
+function TasksWidget({ installedModuleId, workspaceId, userId }: { installedModuleId: string; workspaceId: string; userId: string }) {
+  type Task = { id: string; data: { title?: string; description?: string; status?: "todo" | "doing" | "done"; priority?: "low" | "normal" | "high"; due_date?: string }; created_at: string };
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<"low" | "normal" | "high">("normal");
+  const [dueDate, setDueDate] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    supabase.from("module_records").select("id,data,created_at")
+      .eq("installed_module_id", installedModuleId).is("deleted_at", null).order("created_at", { ascending: false })
+      .then(({ data, error: loadError }) => {
+        if (!alive) return;
+        if (loadError) setError(loadError.message);
+        else setTasks((data ?? []) as Task[]);
+      });
+    return () => { alive = false; };
+  }, [installedModuleId]);
+
+  async function createTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !title.trim()) return;
+    setBusy(true); setError("");
+    const taskData = { title: title.trim(), description: description.trim(), status: "todo" as const, priority, due_date: dueDate || "" };
+    const { data, error: saveError } = await supabase.from("module_records").insert({
+      workspace_id: workspaceId, installed_module_id: installedModuleId, created_by: userId, data: taskData,
+    }).select("id,data,created_at").single();
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setTasks((items) => [data as Task, ...items]);
+    setTitle(""); setDescription(""); setPriority("normal"); setDueDate(""); setShowForm(false);
+  }
+
+  async function updateTask(task: Task, patch: Partial<Task["data"]>) {
+    if (!supabase) return;
+    setBusy(true); setError("");
+    const next = { ...task.data, ...patch };
+    const { error: updateError } = await supabase.from("module_records").update({ data: next }).eq("id", task.id);
+    setBusy(false);
+    if (updateError) { setError(updateError.message); return; }
+    setTasks((items) => items.map((item) => item.id === task.id ? { ...item, data: next } : item));
+  }
+
+  async function deleteTask(id: string) {
+    if (!supabase) return;
+    setBusy(true); setError("");
+    const { error: deleteError } = await supabase.from("module_records").delete().eq("id", id);
+    setBusy(false);
+    if (deleteError) { setError(deleteError.message); return; }
+    setTasks((items) => items.filter((task) => task.id !== id));
+  }
+
+  const pending = tasks.filter((task) => task.data.status !== "done");
+  const completed = tasks.filter((task) => task.data.status === "done");
+  return <div className="tasks-widget">
+    <div className="tasks-summary"><span><strong>{pending.length}</strong> à faire</span><span><strong>{completed.length}</strong> terminée{completed.length > 1 ? "s" : ""}</span><button className="install-button" type="button" onClick={() => setShowForm((value) => !value)}><Plus size={12}/>{showForm ? "Fermer" : "Nouvelle tâche"}</button></div>
+    {showForm && <form className="task-compose" onSubmit={createTask}>
+      <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nom de la tâche" maxLength={140} required/>
+      <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Description (facultative)" rows={2}/>
+      <div className="task-form-row"><label>Priorité<select value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)}><option value="low">Basse</option><option value="normal">Normale</option><option value="high">Haute</option></select></label><label>Échéance<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value}/></label></div>
+      <button className="install-button" disabled={busy || !title.trim()}>{busy ? "Enregistrement…" : "Créer la tâche"} <Plus size={12}/></button>
+    </form>}
+    {error && <div className="notice">{error}</div>}
+    <div className="task-list">{tasks.length === 0 ? <p className="notes-empty">Aucune tâche pour le moment.</p> : tasks.map((task) => <article className={`task-item ${task.data.status === "done" ? "is-done" : ""}`} key={task.id}>
+      <button className="task-check" type="button" disabled={busy} title={task.data.status === "done" ? "Marquer à faire" : "Terminer"} onClick={() => void updateTask(task, { status: task.data.status === "done" ? "todo" : "done" })}>{task.data.status === "done" ? <Check size={14}/> : null}</button>
+      <div className="task-copy"><strong>{task.data.title || "Sans titre"}</strong>{task.data.description && <p>{task.data.description}</p>}<div className="task-meta">{task.data.due_date && <span>Échéance : {new Date(task.data.due_date + "T12:00:00").toLocaleDateString("fr-FR")}</span>}<span className={`task-priority priority-${task.data.priority || "normal"}`}>Priorité {task.data.priority === "high" ? "haute" : task.data.priority === "low" ? "basse" : "normale"}</span></div></div>
+      <button className="icon-button danger-icon" type="button" title="Supprimer la tâche" disabled={busy} onClick={() => void deleteTask(task.id)}><Trash2 size={14}/></button>
     </article>)}</div>
   </div>;
 }
