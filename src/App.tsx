@@ -523,7 +523,7 @@ function TasksWidget({ installedModuleId, workspaceId, userId }: { installedModu
     {showForm && <form className="task-compose" onSubmit={createTask}>
       <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nom de la tâche" maxLength={140} required/>
       <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Description (facultative)" rows={2}/>
-      <div className="task-form-row"><label>Priorité<select value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)}><option value="low">Basse</option><option value="normal">Normale</option><option value="high">Haute</option></select></label><label>Échéance<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value}/></label></div>
+      <div className="task-form-row"><label>Priorité<select value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)}><option value="low">Basse</option><option value="normal">Normale</option><option value="high">Haute</option></select></label><label>Échéance<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)}/></label></div>
       <button className="install-button" disabled={busy || !title.trim()}>{busy ? "Enregistrement…" : "Créer la tâche"} <Plus size={12}/></button>
     </form>}
     {error && <div className="notice">{error}</div>}
