@@ -26,6 +26,7 @@ export default function App() {
   const [active, setActive] = useState<Workspace | null>(null);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
+  const [installedSlugs, setInstalledSlugs] = useState<string[]>([]);
   const [selectedDashboard, setSelectedDashboard] = useState<Dashboard | null>(null);
   const [view, setView] = useState<View>("overview");
   const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
@@ -83,6 +84,28 @@ export default function App() {
     void load();
     return () => { alive = false; };
   }, [active?.id]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !active) { setInstalledSlugs([]); return; }
+    let alive = true;
+    const load = async () => {
+      const { data: installed, error } = await client.from("installed_modules")
+        .select("module_version_id").eq("workspace_id", active.id);
+      if (!alive) return;
+      if (error) { setMessage(error.message); return; }
+      const versionIds = (installed ?? []).map((row) => row.module_version_id as string);
+      if (!versionIds.length) { setInstalledSlugs([]); return; }
+      const { data: versions, error: versionError } = await client.from("module_versions")
+        .select("id,module_id").in("id", versionIds);
+      if (!alive) return;
+      if (versionError) { setMessage(versionError.message); return; }
+      const moduleIds = new Set((versions ?? []).map((row) => row.module_id as string));
+      setInstalledSlugs(modules.filter((item) => moduleIds.has(item.id)).map((item) => item.slug));
+    };
+    void load();
+    return () => { alive = false; };
+  }, [active?.id, modules]);
 
   useEffect(() => {
     const client = supabase;
@@ -150,6 +173,28 @@ export default function App() {
     setDashboards((items) => [...items, created]);
     setSelectedDashboard(created); setDashboardName(""); setDashboardDescription("");
     setShowCreateDashboard(false); setView("dashboard");
+  }
+
+  async function installModule(item: ModuleItem) {
+    if (!supabase || !user || !active) { setMessage("Sélectionne un espace de travail avant d'installer un module."); return; }
+    if (installedSlugs.includes(item.slug)) return;
+    setBusy(true); setMessage("");
+    const { data: versions, error: versionError } = await supabase.from("module_versions")
+      .select("id").eq("module_id", item.id).eq("validation_status", "validated").order("created_at", { ascending: false }).limit(1);
+    if (versionError || !versions?.length) {
+      setBusy(false); setMessage(versionError?.message ?? "Aucune version validée n'est disponible pour ce module."); return;
+    }
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user) {
+      setBusy(false); setMessage("Ta session a expiré. Reconnecte-toi avant d'installer un module."); return;
+    }
+    const { error } = await supabase.from("installed_modules").insert({
+      workspace_id: active.id, module_version_id: versions[0].id,
+      installed_by: authData.user.id, display_name: item.name, config: {},
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    setInstalledSlugs((items) => [...items, item.slug]);
   }
 
   async function signOut() {
@@ -271,7 +316,7 @@ export default function App() {
             <div className="page-title-row"><div><div className="eyebrow"><Blocks size={14} /> EXTENSIONS NATIVES</div><h1>Catalogue des modules</h1><p className="muted">Les briques fonctionnelles qui feront évoluer tes espaces.</p></div></div>
             <div className="catalog-toolbar"><div className="search-field"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un module…" /></div><span className="count-pill">{filteredModules.length} MODULE{filteredModules.length > 1 ? "S" : ""}</span></div>
             {filteredModules.length === 0 ? <EmptyPanel title="Aucun module trouvé" detail="Essaie un autre terme de recherche." /> :
-              <div className="module-grid">{filteredModules.map((m) => <article className="module-card" key={m.id}><div className="module-icon"><Blocks size={20} /></div><div className="module-card-top"><span className="module-category">{m.category}</span>{m.is_native && <span className="native-tag">NATIF</span>}</div><h3>{m.name}</h3><p>{m.description}</p><div className="module-card-footer"><span>Catalogue NEXUS</span><span className="coming-tag">INSTALLATION À VENIR</span></div></article>)}</div>}
+              <div className="module-grid">{filteredModules.map((m) => <article className="module-card" key={m.id}><div className="module-icon"><Blocks size={20} /></div><div className="module-card-top"><span className="module-category">{m.category}</span>{m.is_native && <span className="native-tag">NATIF</span>}</div><h3>{m.name}</h3><p>{m.description}</p><div className="module-card-footer"><span>Catalogue NEXUS</span>{installedSlugs.includes(m.slug) ? <span className="installed-tag"><Check size={11} /> INSTALLÉ</span> : <button className="install-button" disabled={!active || busy} onClick={() => void installModule(m)}>{busy ? "…" : "Installer"} <Plus size={12} /></button>}</div></article>)}</div>}
           </>}
 
           {view === "members" && <><div className="page-title-row"><div><div className="eyebrow"><Users size={14} /> COLLABORATION</div><h1>Membres</h1><p className="muted">Les personnes qui collaborent dans cet espace.</p></div></div><EmptyPanel title="Gestion des membres en préparation" detail="Les rôles, invitations et permissions fines seront activés dans cette section." /></>}
